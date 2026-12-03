@@ -72,6 +72,24 @@ Things to know:
 `tp = PaRSEC.Taskpool(ctx)`, `wait(tp)` (results are in the arrays, more tasks may follow)
 and `close(tp)`.
 
+### Many cores
+
+On a node with several NUMA domains, where an array's memory lives matters once PaRSEC
+uses more than one socket's worth of cores:
+
+- **Write tiles first from PaRSEC tasks.** Linux places a page on the NUMA domain of the
+  thread that first writes it. A large `Array{T}(undef, ...)` is not written until it is
+  used, so create the tiles that way and initialize them in tasks
+  (`PaRSEC.@spawn tp fill!(OUT(t), 0)` or a copy into `OUT(t)`): each tile then sits next
+  to a PaRSEC worker instead of next to the Julia thread that filled it. Tiled Cholesky
+  (n = 16,384) on 64 cores of 2 × EPYC 7742 went from 926 to 1,135 GFlop/s with tiles of
+  512, and from 680 to 1,472 GFlop/s with tiles of 256 (one Julia thread in both runs),
+  where each task does less work per byte it reads.
+- **Start Julia with few threads** (`julia -t 1`) when PaRSEC gets all cores. PaRSEC runs
+  its own worker threads; Julia's threads compete with them for the same cores. On 128
+  cores, the two changes together took the same Cholesky from 837 to 1,170 GFlop/s
+  (DPLASMA: 1,252); either one alone made it slower.
+
 ## GPUs
 
 Load CUDA.jl and pass `device = :cuda`. The body receives `CuArray`s that wrap PaRSEC's

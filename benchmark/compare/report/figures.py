@@ -10,12 +10,29 @@ plt.style.use(os.path.join(os.path.dirname(__file__), "report.mplstyle"))
 RES = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/parsec-jl-build/results")
 df = pd.read_csv(os.path.join(RES, "results.csv"))
 df["variant"] = df["variant"].fillna("")
+# CPU: the final version (sections final3cpu, final3finegrain) is "PaRSEC.jl", the campaign's
+# runs become "PaRSEC.jl before"
+_now = df[df.section.isin(["final3cpu", "final3finegrain"]) & (df.system == "PaRSEC.jl")]
+if len(_now):
+    _old = df.section.isin(["cpu", "finegrain"]) & (df.system == "PaRSEC.jl")
+    df.loc[_old, "system"] = "PaRSEC.jl before"
+    df = pd.concat([df, _now.assign(section=_now.section.str.replace("final3", "", regex=False))])
+# tiles first written by PaRSEC's workers, one Julia thread (final3numa: tiles of 512; final3fgnuma: small tiles)
+_numa = df[df.section.isin(["final3numa", "final3fgnuma"]) & (df.system == "PaRSEC.jl") & (df.variant == "numa+jt1")]
+if len(_numa):
+    # small tiles only: on 64 cores with tiles of 512 one Julia thread is not the better setting (Table 9)
+    _n512 = _numa[(_numa.section == "final3numa") & (_numa.threads == 64)]
+    df = pd.concat([df, _numa[_numa.section == "final3fgnuma"].assign(section="finegrain", system="PaRSEC.jl, NUMA-aware tiles",
+                                                                      variant=""),
+                    _n512.assign(section="finegrain", system="PaRSEC.jl, NUMA-aware tiles", variant="")])
 BLUE, ORANGE, GREEN, PURPLE, YELLOW, SKY, BLACK = ft.PALETTE
 STY = {  # one look per system, in every figure
     "PaRSEC.jl":     dict(color=BLUE,   marker="o", ls="-",  lw=1.8, zorder=5),
     "DPLASMA (PTG)": dict(color=ORANGE, marker="s", ls="--", lw=1.2, zorder=4),
     "DPLASMA (DTD)": dict(color=GREEN,  marker="^", ls="-.", lw=1.2, zorder=3),
     "Dagger.jl":     dict(color=PURPLE, marker="D", ls=":",  lw=1.2, zorder=3),
+    "PaRSEC.jl before": dict(color="0.6", marker="o", ls=":", lw=1.0, zorder=2),
+    "PaRSEC.jl, NUMA-aware tiles": dict(color=SKY, marker="o", ls="--", lw=1.4, zorder=6, mfc="white"),
 }
 ORDER = list(STY)
 
@@ -89,7 +106,7 @@ if len(cpu):
     for s in ORDER:
         have = set(cpu[cpu.system == s].threads)
         for t in th:
-            if t not in have and s in set(cpu.system):
+            if t not in have and s.startswith("Dagger"):
                 a1.plot([t], [a1.get_ylim()[0] * 1.15], marker="x", color=STY[s]["color"], ms=6, mew=1.4, ls="none")
                 why = "rerun queued" if s == "PaRSEC.jl" else "failed"
                 a1.annotate(f"{s}\n{why}", (t, a1.get_ylim()[0] * 1.15), xytext=(5, 0), textcoords="offset points",

@@ -5,14 +5,22 @@ def failed(section, system, **kw):
     """True when a configuration that was run produced no result (crash or timeout)."""
     return not len(sel(section, system, **kw))
 
-CPU_TABLE = [["threads"] + SYS + ["PaRSEC.jl / PTG"]]
+def _c(v): return fmt(v, "", 1 if v < 100 else 0) if v == v else "–"
+def _k(*key): return K.get(key, float("nan"))
+CPU_TABLE = [["threads", "PaRSEC.jl before", "PaRSEC.jl now", "DPLASMA (PTG)", "DPLASMA (DTD)", "Dagger.jl", "now / PTG"]]
 for t in (1, 8, 32, 64, 128):
-    row = [str(t)]
-    for s in SYS:
-        v = K[("cpu", s, t)]
-        row.append(fmt(v, "", 1 if v < 100 else 0) if v == v else ("rerun queued" if s == "PaRSEC.jl" else "failed"))
-    row.append(pct(K[("cpu", "PaRSEC.jl", t)], K[("cpu", "DPLASMA (PTG)", t)]))
-    CPU_TABLE.append(row)
+    _now = _k("cpu", "PaRSEC.jl now", t)
+    CPU_TABLE.append([str(t), _c(_k("cpu", "PaRSEC.jl", t)), _c(_now), _c(_k("cpu", "DPLASMA (PTG)", t)),
+                      _c(_k("cpu", "DPLASMA (DTD)", t)), _c(_k("cpu", "Dagger.jl", t)),
+                      pct(_now if _now == _now else _k("cpu", "PaRSEC.jl", t), _k("cpu", "DPLASMA (PTG)", t))])
+
+FG_TABLE = [["tile size", "tasks", "PaRSEC.jl before", "PaRSEC.jl now", "now, NUMA-aware tiles", "DPLASMA (DTD)",
+             "DPLASMA (PTG)", "Dagger.jl"]]
+for nb in (1024, 512, 256, 128):
+    nt_ = 16384 // nb
+    FG_TABLE.append([str(nb), f"{nt_ + nt_ * (nt_ - 1) + (nt_ - 2) * (nt_ - 1) * nt_ // 6:,}"] +
+                    [_c(_k(*k)) for k in (("fg", "PaRSEC.jl", nb), ("fg", "PaRSEC.jl now", nb), ("fg", "PaRSEC.jl numa now", nb),
+                                          ("fg", "DPLASMA (DTD)", nb), ("fg", "DPLASMA (PTG)", nb), ("fg", "Dagger.jl", nb))])
 
 def _row(label, vals, f=tf): return [label] + [f(v) for v in vals]
 GPU1_TABLE = [["n", "before", "pageable", "pinned", "DPLASMA fact.", "DPLASMA lifetime", "Dagger.jl"]]

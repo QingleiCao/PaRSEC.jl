@@ -25,6 +25,7 @@ variant = let v = String[]
     get(ENV, "BENCH_PRIO", "0") == "1" && push!(v, "prio")
     get(ENV, "BENCH_WRITEBACK", "0") == "1" && push!(v, "wb")
     get(ENV, "BENCH_GEMM_ORDER", "k") == "tile" && push!(v, "tileorder")
+    get(ENV, "BENCH_GEMM_ORDER", "k") == "stagger" && push!(v, "stagger")
     get(ENV, "BENCH_GEMM_PRIO", "0") == "1" && push!(v, "gprio")
     get(ENV, "BENCH_GEMM_FRESH", "0") == "1" && push!(v, "fresh")
     haskey(ENV, "PARSEC_MCA_device_cuda_max_streams") && push!(v, "streams" * ENV["PARSEC_MCA_device_cuda_max_streams"])
@@ -87,7 +88,17 @@ function product!(tp, C, A, B)
     # BENCH_GEMM_PRIO=1: earlier updates (smaller k) first, so that the tiles of A and B for the
     # next updates are fetched while the current ones compute
     prio(k) = get(ENV, "BENCH_GEMM_PRIO", "0") == "1" ? nt - k + 1 : 0
-    if get(ENV, "BENCH_GEMM_ORDER", "k") == "k"      # one rank-nb update of all of C after the other
+    order = get(ENV, "BENCH_GEMM_ORDER", "k")
+    if order == "stagger"
+        # every GPU starts its tiles of C at a different k, so that a tile of A or B is fetched
+        # from the host by the first GPU that needs it and copied over NVLink to the others
+        rows, cols = PLACE ? gpu_grid(ngpu) : (1, 1)
+        g(i, j) = PLACE ? ((i - 1) % rows) * cols + (j - 1) % cols : 0
+        for s in 1:nt, j in 1:nt, i in 1:nt
+            k = mod(s - 1 + g(i, j) * nt ÷ ngpu, nt) + 1
+            PaRSEC.@spawn tp device = dev priority = prio(s) gemm_nn!(INOUT(C[i, j]; writeback = WB && s == nt), IN(A[i, k]), IN(B[k, j]))
+        end
+    elseif order == "k"                              # one rank-nb update of all of C after the other
         for k in 1:nt, j in 1:nt, i in 1:nt
             PaRSEC.@spawn tp device = dev priority = prio(k) gemm_nn!(INOUT(C[i, j]; writeback = WB && k == nt), IN(A[i, k]), IN(B[k, j]))
         end

@@ -59,13 +59,27 @@ end
 # PaRSEC DTD stops the inserting thread when too many tasks are pending and makes it
 # execute tasks until the backlog is below `parsec_dtd_threshold_size`. That loop runs
 # in C and would starve Julia's event loop (see `_progress_until`), so the same
-# throttling is done here first, from Julia, with a slightly lower limit.
+# throttling is done here first, from Julia, just below that limit.
+#
+# The wait only lasts until the workers have run a few hundred tasks, which takes them
+# milliseconds or less. It resumes inserting as soon as that many have run, and it never
+# sleeps for a whole millisecond (as `_progress_until` does when idle): with small tasks
+# the workers would run out of work before this thread inserted again.
 function _throttle(tp::Taskpool)
     threshold = Int(unsafe_load(_dtd_threshold_ptr[]))
-    high = max(threshold - max(threshold ÷ 8, 16), 1)
-    if _pending_tasks(tp) > high
-        low = max(threshold ÷ 2, 1)
-        _progress_until(tp -> _pending_tasks(tp) <= low, tp)
+    high = max(threshold - max(threshold ÷ 32, 16), 1)
+    _pending_tasks(tp) > high || return nothing
+    low = max(high - max(threshold ÷ 8, 32), 1)
+    misses = 0
+    while _pending_tasks(tp) > low
+        ran = ccall((:parsec_taskpool_test, L.libparsec), Cint, (Ptr{Cvoid},), tp.ptr)
+        ran < 0 && error("parsec_taskpool_test failed with code $ran")
+        if ran > 0
+            misses = 0
+        elseif (misses += 1) > 1000
+            Libc.systemsleep(2e-6)
+        end
+        yield()
     end
     return nothing
 end

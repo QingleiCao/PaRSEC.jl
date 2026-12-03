@@ -57,6 +57,26 @@ K[("mg92", "DPLASMA (PTG)")] = core_gflops("multigpu", n=92160, gpus=8)
 K[("mg92", "DPLASMA (PTG) all")] = g("multigpu", "DPLASMA (PTG)", n=92160, gpus=8)
 K[("mg92", "Dagger.jl")] = g("multigpu", "Dagger.jl", n=92160, gpus=8)
 K[("cpu", "PaRSEC.jl numa", 64)] = g("numa", "PaRSEC.jl", "numa", threads=64)
+for t in (8, 32, 64, 128):
+    K[("cpu", "PaRSEC.jl now", t)] = g("final3cpu", "PaRSEC.jl", threads=t)
+for nb in (1024, 256, 128):
+    K[("fg", "PaRSEC.jl now", nb)] = g("final3finegrain", "PaRSEC.jl", nb=nb)
+K[("fg", "PaRSEC.jl now", 512)] = K[("cpu", "PaRSEC.jl now", 64)]
+for t in (64, 128):
+    K[("cpu", "PaRSEC.jl numa now", t)] = g("final3numa", "PaRSEC.jl", "numa+jt1", threads=t)
+for nb in (1024, 256, 128):
+    K[("fg", "PaRSEC.jl numa now", nb)] = g("final3fgnuma", "PaRSEC.jl", "numa+jt1", nb=nb)
+    K[("fg", "PaRSEC.jl julia jt1", nb)] = g("final3fgnuma", "PaRSEC.jl", "jt1", nb=nb)
+K[("fg", "PaRSEC.jl numa now", 512)] = K[("cpu", "PaRSEC.jl numa now", 64)]
+INS = {}
+for kind in ("mkl", "empty"):
+    for nb in (128, 256):
+        for sec in ("insert", "final3insert"):
+            p_ = os.path.join(RES, sec + ".log")
+            if os.path.exists(p_):
+                v_ = [float(m_.group(1)) for line in open(p_) if line.startswith(f"INSERT kind={kind} n=16384 nb={nb} ")
+                      for m_ in [re.search(r"total_s=([\d.]+)", line)] if m_][1:]   # runs 2 and 3
+                INS[(sec, kind, nb)] = float(np.median(v_)) if v_ else float("nan")
 K[("cpu", "PaRSEC.jl numa+jt1", 128)] = g("numa", "PaRSEC.jl", "numa+jt1", threads=128)
 REG = json.load(open(os.path.join(NS, "registration.json"))) if os.path.exists(os.path.join(NS, "registration.json")) else []
 

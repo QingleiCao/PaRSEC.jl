@@ -15,6 +15,13 @@ def reg_s(system, gpus, what="register_s"): return reg.get((system, gpus), {}).g
 HAVE_NUMA = bool(NUMA_TABLE)
 mg8 = lambda s_: K[("mg", s_, 8)]
 dag_lean = g("fixgpu", "Dagger.jl", "lean", n=40960)
+def _bins(stem):
+    p_ = os.path.join(NS, stem + ".bins.json")
+    return json.load(open(p_)) if os.path.exists(p_) else {}
+BINS_PJL, BINS_DPL = _bins(latest("gpu8_prepin")), _bins("dpl_gpu8")
+def _pcts(b):
+    v_ = b.get("busy_pct", [])
+    return ", ".join(str(x) for x in v_[:-1]) + (" and " + str(v_[-1]) if v_ else "")
 
 # ─── 1 Summary ───────────────────────────────────────────────────────────────
 SUMMARY_POINTS = [
@@ -24,70 +31,82 @@ SUMMARY_POINTS = [
     f"pageable (the new default), it reaches {tf(K[('gpu', 'pageable', 40960)])} TFlop/s, against "
     f"{tf(K[('gpu', 'DPLASMA (PTG) all', 40960)])} for DPLASMA's whole run. Before the fixes it reached "
     f"{tf(K[('gpu', 'PaRSEC.jl', 40960)])}.",
-    f"<b>Several GPUs: PaRSEC.jl now scales like DPLASMA.</b> Before the fixes it was fastest on one GPU "
+    f"<b>Several GPUs: PaRSEC.jl now scales like DPLASMA.</b> Before the fixes its Cholesky was fastest on one GPU "
     f"({tf(K[('mg', 'PaRSEC.jl', 1)])} TFlop/s) and reached {tf(mg8('PaRSEC.jl'))} on eight. Now, with the matrix "
-    f"pinned beforehand, its Cholesky goes from {tf(K[('mg', 'pinned', 1)])} to {tf(mg8('pinned'))} TFlop/s on 1 to "
-    f"8 GPUs, {pct(mg8('pinned'), mg8('DPLASMA (PTG)'))} of DPLASMA's factorization rate on eight "
-    f"({pct(K[('mg92', 'pinned')], K[('mg92', 'DPLASMA (PTG)')])} with n = 92,160). End to end it "
-    f"reaches {tf(mg8('pageable'))} TFlop/s on eight GPUs, {x(mg8('pageable'), mg8('DPLASMA (PTG) all'))} "
-    f"DPLASMA's whole run, which spends most of its time page-locking the matrix. GEMM on eight GPUs: "
-    f"{tf(K[('gemm', 'pinned', 8)])} TFlop/s pinned, {tf(K[('gemm', 'pageable', 8)])} pageable, against "
-    f"{tf(K[('gemm', 'DPLASMA (PTG)', 8)])} for DPLASMA, which uses a GEMM algorithm written for GPUs; on 1 to 4 GPUs "
-    f"PaRSEC.jl's GEMM is on par or faster.",
-    f"<b>What caused the gaps.</b> Profiling found four causes, in order of size. First, page-locking host memory "
-    f"one tile at a time, inside the task graph. Registration stalls every GPU of the process, and its cost grows "
-    f"with the number of GPUs: {reg_ms(1):.1f} ms per 32 MB tile with one GPU, {reg_ms(8):.1f} ms with eight. "
-    f"Second, no tile placement: on eight GPUs PaRSEC ran nearly all the work on one of them. Third, the "
+    f"pinned beforehand, it goes from {tf(K[('mg', 'pinned', 1)])} to {tf(mg8('pinned'))} TFlop/s on 1 to 8 GPUs, "
+    f"{pct(mg8('pinned'), mg8('DPLASMA (PTG)'))} of DPLASMA's factorization rate on eight "
+    f"({pct(K[('mg92', 'pinned')], K[('mg92', 'DPLASMA (PTG)')])} with n = 92,160). GEMM goes from "
+    f"{tf(K[('gemm', 'pinned', 1)])} to {tf(K[('gemm', 'pinned', 8)])} TFlop/s, against DPLASMA's "
+    f"{tf(K[('gemm', 'DPLASMA (PTG)', 1)])} to {tf(K[('gemm', 'DPLASMA (PTG)', 8)])}. End to end on eight GPUs, "
+    f"PaRSEC.jl's Cholesky reaches {tf(mg8('pageable'))} TFlop/s, {x(mg8('pageable'), mg8('DPLASMA (PTG) all'))} "
+    f"DPLASMA's whole run, which spends most of its time page-locking the matrix.",
+    f"<b>What caused the gaps.</b> Profiling found these causes, in order of size. First, page-locking host "
+    f"memory one tile at a time, inside the task graph. Registration stalls every GPU of the process, and its "
+    f"cost grows with the number of GPUs: {reg_ms(1):.1f} ms per 32 MB tile with one GPU, {reg_ms(8):.1f} ms with "
+    f"eight. Second, no tile placement: on eight GPUs PaRSEC ran nearly all the work on one of them. Third, the "
     f"benchmark's way of calling cuBLAS: scalars shared in GPU memory made CUDA.jl synchronize streams from the "
     f"host. Fourth, on several GPUs, two host-side costs: CUDA.jl's library handles, one set per worker thread and "
-    f"GPU, created in the middle of the work, and the copies back to the host, all started at once when the "
-    f"taskpool waited. Section 6 lists each fix and what it gained.",
-    f"<b>CPU: on par up to 32 cores; the gap beyond is memory placement.</b> PaRSEC.jl reaches "
-    f"{pct(K[('cpu', 'PaRSEC.jl', 8)], K[('cpu', 'DPLASMA (PTG)', 8)])} of DPLASMA on 8 cores and "
-    f"{pct(K[('cpu', 'PaRSEC.jl', 32)], K[('cpu', 'DPLASMA (PTG)', 32)])} on 32, and "
-    f"{pct(K[('cpu', 'PaRSEC.jl', 64)], K[('cpu', 'DPLASMA (PTG)', 64)])} and "
-    f"{pct(K[('cpu', 'PaRSEC.jl', 128)], K[('cpu', 'DPLASMA (PTG)', 128)])} on 64 and 128. Letting PaRSEC's "
-    f"workers write the tiles first, so that their memory sits next to the cores that use it, gives "
-    f"{pct(K[('cpu', 'PaRSEC.jl numa', 64)], K[('cpu', 'DPLASMA (PTG)', 64)])} on 64 cores, and "
-    f"{pct(K[('cpu', 'PaRSEC.jl numa+jt1', 128)], K[('cpu', 'DPLASMA (PTG)', 128)])} on 128 together with a "
-    f"single Julia thread.",
-    f"<b>Small tasks cost more in Julia.</b> With 357k tasks (tiles of 128), PaRSEC.jl runs "
-    f"{x(K[('fg', 'DPLASMA (DTD)', 128)], K[('fg', 'PaRSEC.jl', 128)])} slower than DPLASMA's DTD version, "
-    f"which uses the same PaRSEC interface from C, and {x(K[('fg', 'PaRSEC.jl', 128)], K[('fg', 'Dagger.jl', 128)])} "
-    f"faster than Dagger.jl. This was not worked on.",
+    f"GPU, were created in the middle of the work, and the copies back to the host all started at once when the "
+    f"taskpool waited. For GEMM, the GPUs also all fetched the same tiles from the host at the same time. "
+    f"Section 6 lists each fix and what it gained.",
+    f"<b>Small tasks: the gap was memory placement, not the cost per task.</b> With tiles of 128 and 256 "
+    f"PaRSEC.jl was 2.5× and 1.7× slower than DPLASMA's DTD version. When PaRSEC's workers write the tiles "
+    f"first, so that their memory sits next to the cores that use them, it reaches "
+    f"{pct(K[('fg', 'PaRSEC.jl numa now', 256)], K[('fg', 'DPLASMA (DTD)', 256)])} of DTD with 45,760 tasks and "
+    f"{pct(K[('fg', 'PaRSEC.jl numa now', 128)], K[('fg', 'DPLASMA (DTD)', 128)])} with 357,760. There, inserting "
+    f"the tasks from Julia, about 4.5 µs each and three quarters of it inside PaRSEC's own insert function, "
+    f"sets the limit.",
+    f"<b>CPU: on par up to 32 cores; the rest is memory placement.</b> PaRSEC.jl reaches "
+    f"{pct(K[('cpu', 'PaRSEC.jl now', 8)], K[('cpu', 'DPLASMA (PTG)', 8)])} of DPLASMA on 8 cores, "
+    f"{pct(K[('cpu', 'PaRSEC.jl now', 32)], K[('cpu', 'DPLASMA (PTG)', 32)])} on 32, and "
+    f"{pct(K[('cpu', 'PaRSEC.jl now', 64)], K[('cpu', 'DPLASMA (PTG)', 64)])} and "
+    f"{pct(K[('cpu', 'PaRSEC.jl now', 128)], K[('cpu', 'DPLASMA (PTG)', 128)])} on 64 and 128. Writing the tiles "
+    f"from PaRSEC's workers gives {pct(K[('cpu', 'PaRSEC.jl numa', 64)], K[('cpu', 'DPLASMA (PTG)', 64)])} on 64 "
+    f"cores, and with one Julia thread as well "
+    f"{pct(K[('cpu', 'PaRSEC.jl numa now', 128)], K[('cpu', 'DPLASMA (PTG)', 128)])} on 128. The README now says how.",
     "<b>Correct everywhere.</b> Every PaRSEC.jl configuration passed a residual check (≤ 2.3·10<super>−14</super>), "
     "before and after the fixes, on 1 to 8 GPUs, and the test suite passes on the final branch.",
 ]
 
-# ─── 4 Performance ───────────────────────────────────────────────────────────
 CPU_TEXT = (
-    f"All four systems run the same MKL kernels: on one core they reach 33.2–33.7 GFlop/s (Table 5). PaRSEC.jl "
-    f"keeps pace with DPLASMA up to 32 cores: {pct(K[('cpu', 'PaRSEC.jl', 8)], K[('cpu', 'DPLASMA (PTG)', 8)])} on 8 "
-    f"and {pct(K[('cpu', 'PaRSEC.jl', 32)], K[('cpu', 'DPLASMA (PTG)', 32)])} on 32. Beyond that it falls behind: "
-    f"{pct(K[('cpu', 'PaRSEC.jl', 64)], K[('cpu', 'DPLASMA (PTG)', 64)])} on 64 cores and "
-    f"{pct(K[('cpu', 'PaRSEC.jl', 128)], K[('cpu', 'DPLASMA (PTG)', 128)])} on 128. DPLASMA itself gains little "
+    f"All four systems run the same MKL kernels: on one core they reach 33.2–33.7 GFlop/s (Table 5). With tiles of "
+    f"512, PaRSEC.jl keeps pace with DPLASMA up to 32 cores: {pct(K[('cpu', 'PaRSEC.jl now', 8)], K[('cpu', 'DPLASMA (PTG)', 8)])} "
+    f"on 8 and {pct(K[('cpu', 'PaRSEC.jl now', 32)], K[('cpu', 'DPLASMA (PTG)', 32)])} on 32. Beyond that it falls "
+    f"behind: {pct(K[('cpu', 'PaRSEC.jl now', 64)], K[('cpu', 'DPLASMA (PTG)', 64)])} on 64 cores and "
+    f"{pct(K[('cpu', 'PaRSEC.jl now', 128)], K[('cpu', 'DPLASMA (PTG)', 128)])} on 128. DPLASMA itself gains little "
     f"from 64 to 128 cores ({fmt(K[('cpu', 'DPLASMA (PTG)', 64)])} → {fmt(K[('cpu', 'DPLASMA (PTG)', 128)])}), so "
     f"this matrix is too small to fill 128 cores. Section 5.1 traces PaRSEC.jl's loss on many cores to where the "
-    f"tiles' memory lives. Dagger.jl scales to 32 cores ({fmt(K[('cpu', 'Dagger.jl', 32)])} GFlop/s) and then slows "
-    f"down: {fmt(K[('cpu', 'Dagger.jl', 64)])} on 64 cores, {fmt(K[('cpu', 'Dagger.jl', 128)])} on 128. In the "
-    f"campaign it failed on 32 cores with an internal scheduler error "
+    f"tiles' memory lives. The fixes of section 6 change little at this tile size (grey: before). Dagger.jl scales "
+    f"to 32 cores ({fmt(K[('cpu', 'Dagger.jl', 32)])} GFlop/s) and then slows down: "
+    f"{fmt(K[('cpu', 'Dagger.jl', 64)])} on 64 cores, {fmt(K[('cpu', 'Dagger.jl', 128)])} on 128. In the campaign "
+    f"it failed on 32 cores with an internal scheduler error "
     f"(<font face='Courier'>KeyError: Thunk not found</font>); the rerun succeeded.")
 
 FG_TEXT = (
     f"Smaller tiles mean more, shorter tasks, so the cost of each task becomes visible. DPLASMA's DTD version "
-    f"inserts tasks through the same PaRSEC interface as PaRSEC.jl, but from C. It is the reference for what the "
-    f"Julia layer adds. With 816 tasks (tiles of 1,024) PaRSEC.jl is "
-    f"{x(K[('fg', 'DPLASMA (DTD)', 1024)], K[('fg', 'PaRSEC.jl', 1024)])} slower than DTD, and "
-    f"{x(K[('fg', 'DPLASMA (DTD)', 512)], K[('fg', 'PaRSEC.jl', 512)])} with 5,984 tasks. With 45,760 tasks it is "
-    f"{x(K[('fg', 'DPLASMA (DTD)', 256)], K[('fg', 'PaRSEC.jl', 256)])} slower, and with 357,760 tasks "
-    f"{x(K[('fg', 'DPLASMA (DTD)', 128)], K[('fg', 'PaRSEC.jl', 128)])} (Figure 4). Runtime and kernels are the "
-    f"same, so the difference is the Julia layer's cost per task. Part of it is on the one thread that inserts "
-    f"every task (building the argument tuple, looking up the task class, registering data). Part is on the "
-    f"workers that call the Julia body. How it splits between the two was not measured. Dagger.jl is two orders "
-    f"of magnitude slower here: {fmt(K[('fg', 'Dagger.jl', 256)], '', 1)} GFlop/s with tiles of 256, and "
+    f"inserts tasks through the same PaRSEC interface as PaRSEC.jl, but from C, so it is the reference for what "
+    f"the Julia layer adds. Before the fixes PaRSEC.jl was "
+    f"{x(K[('fg', 'DPLASMA (DTD)', 256)], K[('fg', 'PaRSEC.jl', 256)])} slower than DTD with 45,760 tasks (tiles of "
+    f"256) and {x(K[('fg', 'DPLASMA (DTD)', 128)], K[('fg', 'PaRSEC.jl', 128)])} slower with 357,760 (tiles of "
+    f"128). The obvious suspect was the cost per task. Timing the inserting thread with empty task bodies gives "
+    f"{INS.get(('final3insert', 'empty', 128), float('nan')):.2f} s for the 357,760 tasks, about 4.5 µs each, and a "
+    f"sampling profile puts three quarters of that inside PaRSEC's own insert function, which DTD calls too. Two "
+    f"changes to how PaRSEC.jl throttles insertion (never sleeping a whole millisecond, and letting up to 64,000 "
+    f"tasks pend instead of about 3,500) made no measurable difference. With tiles of 256 and the larger window, "
+    f"all tasks were inserted within 0.15 s and the run still took 2.1 s: the workers themselves were slow. The "
+    f"cause was where the tiles' memory lived, as on many cores (section 5.1). The benchmark writes the tiles from "
+    f"Julia threads, so their pages sit on few of the node's eight NUMA domains. DPLASMA generates its matrix in "
+    f"parallel tasks. When PaRSEC's workers write the tiles first (and Julia runs one thread), PaRSEC.jl reaches "
+    f"{fmt(K[('fg', 'PaRSEC.jl numa now', 256)])} GFlop/s with tiles of 256, against DTD's "
+    f"{fmt(K[('fg', 'DPLASMA (DTD)', 256)])}, and {fmt(K[('fg', 'PaRSEC.jl numa now', 128)])} with tiles of 128, "
+    f"against {fmt(K[('fg', 'DPLASMA (DTD)', 128)])} (Figure 4, Table 6). With tiles of 128 the remaining "
+    f"{100 - round(100 * K[('fg', 'PaRSEC.jl numa now', 128)] / K[('fg', 'DPLASMA (DTD)', 128)])}% is insertion: the "
+    f"run takes {16384**3 / 3 / K[('fg', 'PaRSEC.jl numa now', 128)] / 1e9:.2f} s, and inserting the tasks alone "
+    f"takes {INS.get(('final3insert', 'empty', 128), float('nan')):.2f} s. Dagger.jl is two orders of magnitude "
+    f"slower here: {fmt(K[('fg', 'Dagger.jl', 256)], '', 1)} GFlop/s with tiles of 256, and "
     f"{fmt(K[('fg', 'Dagger.jl', 128)], '', 1)} with 128 (one run of 812 s). DPLASMA's PTG version drops to "
-    f"{fmt(K[('fg', 'DPLASMA (PTG)', 128)])} GFlop/s at tiles of 128. Its taskpool setup at that size was not "
-    f"investigated; the DTD version shows that PaRSEC itself handles the task count.")
+    f"{fmt(K[('fg', 'DPLASMA (PTG)', 128)])} GFlop/s at tiles of 128; its taskpool setup at that size was not "
+    f"investigated.")
 
 GPU1_TEXT = (
     f"DPLASMA prints two times, and on GPUs the difference matters. Its <i>factorization</i> time (TIME(s)) starts "
@@ -128,8 +147,8 @@ MG_TEXT = (
     f"pinned PaRSEC.jl reaches {tf(K[('gemm', 'pinned', 1)])}, {tf(K[('gemm', 'pinned', 2)])}, "
     f"{tf(K[('gemm', 'pinned', 4)])} and {tf(K[('gemm', 'pinned', 8)])} TFlop/s, against DPLASMA's "
     f"{tf(K[('gemm', 'DPLASMA (PTG)', 1)])}, {tf(K[('gemm', 'DPLASMA (PTG)', 2)])}, "
-    f"{tf(K[('gemm', 'DPLASMA (PTG)', 4)])} and {tf(K[('gemm', 'DPLASMA (PTG)', 8)])}. Only GEMM on eight GPUs is "
-    f"still behind (section 8).")
+    f"{tf(K[('gemm', 'DPLASMA (PTG)', 4)])} and {tf(K[('gemm', 'DPLASMA (PTG)', 8)])}, with each GPU starting its "
+    f"updates at a different step (section 5.3).")
 MG_CAPTION = (
     "<b>Figure 6.</b> Several A100s (log scale; median of runs 2 and 3, bars span all runs). (a) Cholesky, "
     "n = 61,440 (465 tiles of 2,048); (b) GEMM C += A·B, n = 32,768. PaRSEC.jl before the fixes (grey) and "
@@ -150,7 +169,7 @@ CPU_PROF_TEXT = (
     "than cores. Inside the bodies, a gemm on a 512 tile takes 15.1 ms. On one core with nothing else running, "
     "the same call takes about 8 ms (33.7 GFlop/s). With 64 cores busy, each core gets less memory bandwidth "
     "and cache, which slows every system: DPLASMA averages 19.2 GFlop/s per core at 64 cores. "
-    + ("Where the tiles' memory lives explains most of the rest (Table 8). The node has 8 NUMA domains. A page is "
+    + ("Where the tiles' memory lives explains most of the rest (Table 9). The node has 8 NUMA domains. A page is "
        "placed on the domain of the thread that first writes it, and the benchmark's tiles are first written by "
        "Julia threads. If PaRSEC's workers write the tiles first instead (the copy of the matrix runs as PaRSEC "
        f"tasks), PaRSEC.jl reaches {fmt(K[('cpu', 'PaRSEC.jl numa', 64)])} GFlop/s on 64 cores, "
@@ -169,7 +188,7 @@ NUMA_CAPTION = ("PaRSEC.jl on 64 and 128 threads, GFlop/s (median of runs 2 and 
 
 GPU_PROF_TEXT = (
     f"Figure 8 shows one traced Cholesky on one A100 (n = 40,960, 210 tiles of 32 MB, 1,540 tasks) per system "
-    f"and version, and Figure 9 and Table 9 break the time down. Before the fixes, PaRSEC.jl spent the first 0.8 s "
+    f"and version, and Figure 9 and Table 10 break the time down. Before the fixes, PaRSEC.jl spent the first 0.8 s "
     f"page-locking tiles one by one, with the GPU idle, and the last 0.24 s unlocking them. During the "
     f"factorization its GPU-driving thread waited for the GPU {PB.get('sync_n', 0)} times "
     f"({PB.get('sync_s', 0):.2f} s; section 6). After the fixes there are no page-locking calls, no host waits and "
@@ -192,7 +211,7 @@ GPU_ACT_CAPTION = (
     "while the host page-locks or unlocks memory, idle otherwise.")
 
 MG_PROF_TEXT = (
-    f"Page-locking memory for the GPUs gets slower with every GPU in the process (Table 10): the driver maps each "
+    f"Page-locking memory for the GPUs gets slower with every GPU in the process (Table 11): the driver maps each "
     f"registered page for every device. Registering a 32 MB tile took {reg_ms(1):.1f} ms with one GPU, "
     f"{reg_ms(2):.1f} ms with two and {reg_ms(8):.1f} ms with eight. While it runs, the other threads' CUDA calls "
     f"wait, so no GPU gets new work. Before the fixes PaRSEC.jl registered each tile when it inserted the first "
@@ -214,27 +233,30 @@ MG_PROF_TEXT = (
     f"tile finished by then went back at once: 191 copies started within 0.4 s, each at 4.9 GB/s (DPLASMA: "
     f"11.6 GB/s, spread over the run), and the GPUs' use fell to a few percent in that window. Writing each tile "
     f"back after its last write, as DPLASMA does, removes the burst. With all fixes, the GPUs' use over time "
-    f"follows DPLASMA's almost window by window (21, 31, 62, 89, 93, 76, 82, 64, 53 and 6% in successive 100 ms "
-    f"windows, against DPLASMA's 23, 34, 77, 97, 91, 56, 79, 65, 52 and 7%), and the factorization takes "
-    f"0.94 s on eight GPUs, as DPLASMA's does.")
+    f"follows DPLASMA's window by window ({_pcts(BINS_PJL)}% in successive 100 ms windows, against DPLASMA's "
+    f"{_pcts(BINS_DPL)}%), and the factorization takes {BINS_PJL.get('factorization_s', float('nan')):.2f} s on eight "
+    f"GPUs, against DPLASMA's {BINS_DPL.get('factorization_s', float('nan')):.2f} s.")
 GPU8_CAPTION = (
     "<b>Figure 10.</b> Cholesky on eight A100s (n = 61,440): kernels per GPU and the host's page-locking calls, "
     "from the start of the timed run. Each panel has its own time axis.")
 
 # ─── 6 What was fixed ────────────────────────────────────────────────────────
 FIX_TEXT = (
-    "Figure 11 adds the changes one at a time, on one GPU and on eight. Table 11 lists them, says whether each is "
+    "Figure 11 adds the changes one at a time, on one GPU and on eight. Table 12 lists them, says whether each is "
     "in the package or in the application (the benchmark), and gives the evidence for it. The package changes "
     "are on branch <font face='Courier'>gpu-gap-fixes</font>.")
 FIX_CAPTION = (
     "<b>Figure 11.</b> Cholesky TFlop/s after each change, end to end; each step adds one change to the one "
     "above it, and the last bar pins the matrix before the run instead. Dashed: DPLASMA's factorization time; "
-    "dotted: its whole lifetime. The steps were measured in different jobs on the same node; DPLASMA's own "
-    "times varied by less than 3% between them.")
+    "dotted: its whole lifetime. The steps were measured in successive jobs on the same node, each against the "
+    "code of the previous step; the last two rows come from the job that introduced write-back. The final job "
+    f"(Table 1, section 4) measured {tf(mg8('pinned'))} TFlop/s pinned and {tf(mg8('pageable'))} pageable on eight "
+    "GPUs: between jobs, PaRSEC.jl's times varied by up to 10% (most for pageable runs on eight GPUs), DPLASMA's "
+    "by less than 3%.")
 FIX_TABLE = [["change", "where", "why (evidence)"],
     ["host memory stays pageable by default; <font face='Courier'>PaRSEC.init(pin = true)</font> restores "
      "page-locking on first use", "package",
-     "registration stalls all GPUs and costs 4 ms per tile on one GPU, 16 ms on eight (Table 10); pageable is "
+     "registration stalls all GPUs and costs 4 ms per tile on one GPU, 16 ms on eight (Table 11); pageable is "
      "faster end to end on 1 to 8 GPUs"],
     ["<font face='Courier'>PaRSEC.pin(ctx, x)</font> / <font face='Courier'>unpin</font>: page-lock arrays once "
      "for the context", "package", "asynchronous copies without registering inside the task graph, which is "
@@ -250,6 +272,14 @@ FIX_TABLE = [["change", "where", "why (evidence)"],
      "the task, used on the last write of each tile", "package (API); benchmark",
      "copies back all queued at wait ran as a burst mid-run at 4.9 GB/s each and starved the GPUs; DPLASMA "
      "writes each tile back after its last write. Costs about 3% with one GPU and pageable memory"],
+    ["insert throttle: resume after a few hundred tasks have run, never sleep a whole millisecond", "package",
+     "no measurable effect (section 4.2); kept because the inserting thread no longer sleeps in 1 ms steps "
+     "while the workers drain the backlog"],
+    ["README: write tiles first from PaRSEC tasks; one Julia thread when PaRSEC uses all cores", "documentation",
+     "tiles written by Julia sit on few NUMA domains: 2.2× slower with tiles of 256 on 64 cores (Table 6)"],
+    ["GEMM: each GPU starts its updates of C at a different step", "benchmark",
+     "all GPUs fetched the same tiles of A and B from the host at once; now they come over NVLink from the GPU "
+     "that fetched them first (section 5.3)"],
     ["DPLASMA's Cholesky priorities through <font face='Courier'>@spawn priority = …</font>", "benchmark",
      "the critical path waited behind trailing updates"],
     ["cuBLAS in host pointer mode, cuSOLVER potrf without reading its status back", "benchmark",
@@ -282,8 +312,10 @@ LIMITS = [
     "One node (2 × 64-core AMD EPYC 7742, 8 NUMA domains, 8 A100-SXM4-80GB). Distributed runs (MPI) were "
     "tested for correctness, not performance.",
     "Two runs per configuration count (the first is dropped); the bars in the figures span all runs.",
-    GEMM_LIMIT,
-    "The fine-grained gap (2.5× DTD at 357k tasks) and the CPU NUMA effect were measured, not fixed.",
+
+    "Placing tiles on NUMA domains is left to the application (README); the benchmark's default runs write the "
+    "tiles from Julia, as most applications would. With 357k tasks, inserting from one Julia thread limits "
+    "PaRSEC.jl to about 90% of DTD.",
     "DPLASMA calls MKL, cuBLAS and cuSOLVER through its own C task bodies; the Julia systems share one set of "
     f"Julia kernels over the same libraries. Dagger.jl's GPU numbers use the campaign's kernels; with the lean "
     f"kernels it reached {tf(dag_lean)} TFlop/s on one GPU (n = 40,960), against {tf(K[('gpu', 'Dagger.jl', 40960)])}.",
@@ -292,14 +324,16 @@ LIMITS = [
 ]
 
 NEXT_STEPS = [
-    GEMM_NEXT,
+
     "<b>Page-locking inside a taskpool.</b> <font face='Courier'>PaRSEC.pin</font> covers arrays the program "
     "keeps. Arrays of a single taskpool could be registered with one call per contiguous allocation, which is "
     "2–3 times faster per byte than per tile.",
-    "<b>Per-task cost.</b> Profile the run with tiles of 128 to see how the Julia layer's cost per task splits "
-    "between insertion (one thread) and body calls (the workers), then remove allocations on the slower path.",
-    "<b>Many cores.</b> Offer a helper that allocates and first-writes tiles from PaRSEC's workers, and document "
-    "the Julia thread count to use next to PaRSEC.",
-    "<b>Upstream.</b> Merge the branch into PR #1 after review, and send the multi-GPU PaRSEC fix "
-    "(QingleiCao/parsec#36) to ICLDisco/parsec.",
+    "<b>Per-task cost.</b> About a quarter of the 4.5 µs per task is the Julia side of insertion (task class "
+    "lookup by name, argument tuple, invocation table). Caching the class per call site and removing the "
+    "remaining allocations would matter for graphs of hundreds of thousands of small tasks.",
+    "<b>Many cores and small tiles.</b> A helper that allocates tiles and first-writes them from PaRSEC's "
+    "workers would save applications from doing it by hand (the README shows how); it is worth up to 2.2× here.",
+    "<b>Upstream.</b> The multi-GPU fix (QingleiCao/parsec#36, for ICLDisco/parsec#878) has to reach PaRSEC before "
+    "PaRSEC.jl can use several GPUs by default, and the PaRSEC_jll recipe (Yggdrasil#13642, a draft that pins "
+    "4.0.2411) should then move to a PaRSEC with it.",
 ]

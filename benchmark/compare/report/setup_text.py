@@ -63,13 +63,15 @@ def setup_section():
 def reproduce_section():
     s = [P("10  Reproducing", h1)]
     s.append(P("Everything is in <font face='Courier'>benchmark/compare/</font> of the repository:"))
-    s.append(Paragraph(
+    s.append(KeepTogether(Paragraph(
         "parsecjl.jl, dagger.jl, common.jl, gpu_kernels.jl&nbsp;&nbsp;# drivers (one per system)<br/>"
         "run_campaign.sh cpu finegrain gpu multigpu gemm profile&nbsp;&nbsp;# the measurements<br/>"
         "run_followup.sh cpufix mgprof numa prepin&nbsp;&nbsp;# reruns and experiments<br/>"
-        "run_fix.sh, run_fix2.sh, run_fix3.sh, run_final.sh&nbsp;&nbsp;# the fixes, step by step (branch gpu-gap-fixes)<br/>"
+        "run_fix.sh … run_final3.sh, run_gemm*.sh&nbsp;&nbsp;# the fixes, step by step (branch gpu-gap-fixes)<br/>"
+        "insert_profile.jl, run_insert*.sh, run_window.sh, run_fgnuma.sh&nbsp;&nbsp;# small tasks<br/>"
         "parse_results.py → results/results.csv<br/>"
-        "report/: diagrams.py, figures.py, profile_figs.py, nsys_extract.py, reg_costs.py, series.py, build_report.py", code))
+        "report/: diagrams.py, figures.py, profile_figs.py, nsys_extract.py, gpu_bins.py, reg_costs.py, series.py, "
+        "build_report.py", code)))
     s.append(P("The campaign expects a local PaRSEC and DPLASMA build (PaRSEC_jll is not registered yet) and runs "
                "under Slurm on one exclusive node; the paths at the top of run_campaign.sh select them."))
     return s
