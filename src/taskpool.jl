@@ -42,7 +42,7 @@ mutable struct Taskpool
     dc::Ptr{Cvoid}
     data::Dict{Ptr{Cvoid}, Datum}
     bykey::Vector{Datum}
-    classes::Dict{Any, Ptr{Cvoid}}
+    classes::Dict{Tuple{String, UInt64, Cint}, Ptr{Cvoid}}   # see `_task_class!`
     class_names::Vector{Ptr{Cchar}}
     ngeneric::Int
     failed::Threads.Atomic{Bool}
@@ -75,7 +75,7 @@ function Taskpool(ctx::Context)
     rc == 0 || error("parsec_context_add_taskpool failed with code $rc")
     _activate!(ctx)
     tp = Taskpool(ctx, ptr, C_NULL, Dict{Ptr{Cvoid}, Datum}(), Datum[],
-                  Dict{Any, Ptr{Cvoid}}(), Ptr{Cchar}[], 0,
+                  Dict{Tuple{String, UInt64, Cint}, Ptr{Cvoid}}(), Ptr{Cchar}[], 0,
                   Threads.Atomic{Bool}(false), Threads.SpinLock(), nothing, true, 0, Any[])
     tp.dc = _dc_create(nranks(ctx), myrank(ctx))
     # the data collection finds its taskpool through this back pointer; `ctx.open`
@@ -199,26 +199,37 @@ end
 
 _mode_op(mode::UInt8) = mode == MODE_IN ? OP_INPUT : mode == MODE_OUT ? OP_OUTPUT : OP_INOUT
 
+# The access modes of a task as one integer: their number, then 2 bits per mode.
+@inline function _modes_key(modes::NTuple{N, UInt8}) where {N}
+    k = UInt64(N)
+    for m in modes
+        k = (k << 2) | m
+    end
+    return k
+end
+
 # One C task class per (name, access modes, device). PaRSEC fixes the access mode of
 # each flow per class and uses it to decide what to move to and from a GPU, so tasks
 # with different modes cannot share a class. When a taskpool runs out of room for named
-# classes, later signatures share an anonymous class per (modes, device).
+# classes, later signatures share an anonymous class per (modes, device), stored under
+# the name "". The key has a concrete type: this lookup is made for every task.
 function _task_class!(tp::Taskpool, name::String, modes::NTuple{N, UInt8}, device::Cint) where {N}
-    tc = get(tp.classes, (name, modes, device), nothing)
+    mk = _modes_key(modes)
+    tc = get(tp.classes, (name, mk, device), nothing)
     tc === nothing || return tc
     if length(tp.classes) - tp.ngeneric >= MAX_NAMED_CLASSES
-        tc = get(tp.classes, (modes, device), nothing)
+        tc = get(tp.classes, ("", mk, device), nothing)
         tc === nothing || return tc
         length(tp.classes) + 3 > DTD_MAX_TASK_CLASSES && error(
             "too many distinct task signatures in one taskpool: PaRSEC DTD supports " *
             "$DTD_MAX_TASK_CLASSES task classes per taskpool. Close this taskpool and open a new one.")
         tc = _create_class!(tp, "julia_task", modes, device)
-        tp.classes[(modes, device)] = tc
+        tp.classes[("", mk, device)] = tc
         tp.ngeneric += 1
         return tc
     end
     tc = _create_class!(tp, name, modes, device)
-    tp.classes[(name, modes, device)] = tc
+    tp.classes[(name, mk, device)] = tc
     return tc
 end
 

@@ -409,6 +409,47 @@ if Threads.nthreads() > 1
     end
 end
 
+@testset "invocation table" begin
+    tp = PaRSEC.Taskpool(ctx)
+    try
+        mk(waits = PaRSEC.Counter[]) = PaRSEC.Invocation(tp, "t", nothing, waits, PaRSEC.Counter[])
+        @test PaRSEC._claim_invocation(UInt64(0)) === nothing        # remote task: no body
+        a = mk(); ida = PaRSEC._register_invocation(a)
+        @test ida & PaRSEC._OVERFLOW == 0
+        # ids up to the one that comes back to a's slot, which a still holds
+        ids = [PaRSEC._register_invocation(mk()) for _ in 1:PaRSEC._RING]
+        @test count(id -> id & PaRSEC._OVERFLOW != 0, ids) == 1
+        @test last(ids) & PaRSEC._OVERFLOW != 0
+        @test PaRSEC._claim_invocation(ida) === a
+        @test PaRSEC._claim_invocation(ida) === nothing                # claimed once
+        @test all(id -> PaRSEC._claim_invocation(id) isa PaRSEC.Invocation, ids)
+        # a writer waits for its readers; the entry stays until it may run
+        c = PaRSEC.Counter(1); w = mk([c]); idw = PaRSEC._register_invocation(w)
+        @test PaRSEC._claim_invocation(idw) === :blocked
+        Threads.atomic_sub!(c, 1)
+        @test PaRSEC._claim_invocation(idw) === w
+        idd = PaRSEC._register_invocation(mk()); PaRSEC._drop_invocation(idd)
+        @test PaRSEC._claim_invocation(idd) === nothing
+        @test isempty(PaRSEC._overflow)
+    finally
+        close(tp)
+    end
+end
+
+@testset "tiles written by PaRSEC's workers" begin
+    A = [rand(24, 16) for _ in 1:3, _ in 1:2]
+    B = PaRSEC.copy_tiles(ctx, A)
+    @test size(B) == size(A)
+    @test B == A
+    @test all(B[i] !== A[i] for i in eachindex(A))
+    Z = PaRSEC.zeros_tiles(ctx, Float32, (8, 4), 5)
+    @test Z isa Vector{Matrix{Float32}} && length(Z) == 5
+    @test all(z -> size(z) == (8, 4) && all(iszero, z), Z)
+    Z2 = PaRSEC.zeros_tiles(ctx, Int, (3,), 2, 2)
+    @test size(Z2) == (2, 2) && all(z -> z == zeros(Int, 3), Z2)
+    @test_throws ArgumentError PaRSEC.zeros_tiles(ctx, String, (2,), 1)
+end
+
 # Tiled Cholesky factorization (right-looking), the classic PaRSEC example.
 @testset "tiled Cholesky" begin
     nt, nb = 6, 32

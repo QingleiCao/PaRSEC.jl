@@ -1,11 +1,14 @@
 """Experimental setup and method sections (no measurements)."""
 from pdfkit import *
 
-def setup_section():
+def setup_section(dist=False):
     s = [P("3  Experimental setup", h1)]
-    s.append(P("All measurements were made on one node, <b>guyot</b>, reserved exclusively for the runs "
+    s.append(P(("All measurements except the distributed runs of section 4.5" if dist else "All measurements") +
+               " were made on one node, <b>guyot</b>, reserved exclusively for the runs "
                "(Slurm <font face='Courier'>--exclusive</font>), with every system using the same BLAS, the "
-               "same CUDA libraries and, for the three PaRSEC-based systems, the same PaRSEC library."))
+               "same CUDA libraries and, for the three PaRSEC-based systems, the same PaRSEC library." +
+               (" The distributed runs used up to three CPU nodes of another partition, described in section 4.5."
+                if dist else "")))
     rows = [["", ""],
         ["CPU", "2 × AMD EPYC 7742 (2 × 64 cores, 2 hardware threads per core, 2.25 GHz base)"],
         ["GPUs", "8 × NVIDIA A100-SXM4-80GB (FP64 peak 9.7 TFlop/s, 19.5 with tensor cores), driver 580.65"],

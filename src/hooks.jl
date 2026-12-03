@@ -53,49 +53,89 @@ end
 #
 # A PaRSEC task carries one 8-byte value: the id of an entry in this table. The
 # entry holds the Julia function and its arguments, which keeps them alive until
-# the task has run. Worker threads are foreign threads adopted by Julia, so the
-# table is guarded by a spin lock: a `ReentrantLock` could switch Julia tasks on
-# a thread that has no scheduler loop of its own.
+# the task has run. The inserting thread adds an entry for every task and the worker
+# that runs the task removes it, so this is on the path of every task.
+#
+# Entries live in a ring of slots indexed by id. The inserting thread takes the slot
+# of a new id with one compare-and-swap, and the worker empties it with one atomic
+# store: no lock on either side. Ids grow by one per task, so a slot comes round again
+# only after `_RING` more tasks; if its previous task is still pending then (a task
+# blocked for that long), the entry goes to a dictionary under a spin lock instead,
+# and its id is marked with `_OVERFLOW`. Worker threads are foreign threads adopted by
+# Julia: a `ReentrantLock` could switch Julia tasks on a thread that has no scheduler
+# loop of its own.
 
-const _invocations = Dict{UInt64, Invocation}()
-const _invocations_lock = Threads.SpinLock()
-const _next_invocation = Threads.Atomic{UInt64}(1)
+mutable struct _Slot
+    @atomic inv::Union{Nothing, Invocation}
+end
+const _RING = 1 << 14
+const _ring = [_Slot(nothing) for _ in 1:_RING]
+const _OVERFLOW = UInt64(1) << 63
+const _overflow = Dict{UInt64, Invocation}()
+const _overflow_lock = Threads.SpinLock()
+const _next_invocation = Threads.Atomic{UInt64}(1)      # 0 is "no body" (remote tasks)
+@inline _slot(id::UInt64) = @inbounds _ring[(id & UInt64(_RING - 1)) + 1]
 
 function _register_invocation(inv::Invocation)::UInt64
     id = Threads.atomic_add!(_next_invocation, UInt64(1))
-    lock(_invocations_lock)
+    slot = _slot(id)
+    if (@atomic :monotonic slot.inv) === nothing
+        _, ok = @atomicreplace :release :monotonic slot.inv nothing => inv
+        ok && return id
+    end
+    id |= _OVERFLOW
+    lock(_overflow_lock)
     try
-        _invocations[id] = inv
+        _overflow[id] = inv
     finally
-        unlock(_invocations_lock)
+        unlock(_overflow_lock)
     end
     return id
 end
 
+@inline function _may_run(inv::Invocation)
+    for counter in inv.waits
+        counter[] > 0 && return false
+    end
+    return true
+end
+
 # Remove and return the invocation `id` if it may run now. Returns `:blocked` (leaving
 # the entry in place) while readers inserted before this writer are still pending, and
-# `nothing` if there is no such entry.
+# `nothing` if there is no such entry. Only the worker running task `id` calls this,
+# and PaRSEC runs a task on one worker at a time.
 function _claim_invocation(id::UInt64)::Union{Nothing, Symbol, Invocation}
-    lock(_invocations_lock)
-    try
-        inv = get(_invocations, id, nothing)
-        inv === nothing && return nothing
-        for counter in inv.waits
-            counter[] > 0 && return :blocked
+    id == 0 && return nothing
+    if id & _OVERFLOW != 0
+        lock(_overflow_lock)
+        try
+            inv = get(_overflow, id, nothing)
+            inv === nothing && return nothing
+            _may_run(inv) || return :blocked
+            delete!(_overflow, id)
+            return inv
+        finally
+            unlock(_overflow_lock)
         end
-        delete!(_invocations, id)
-        return inv
-    finally
-        unlock(_invocations_lock)
     end
+    slot = _slot(id)
+    inv = @atomic :acquire slot.inv
+    inv === nothing && return nothing
+    _may_run(inv) || return :blocked
+    @atomic :release slot.inv = nothing
+    return inv
 end
 
 function _drop_invocation(id::UInt64)
-    lock(_invocations_lock)
-    try
-        delete!(_invocations, id)
-    finally
-        unlock(_invocations_lock)
+    if id & _OVERFLOW != 0
+        lock(_overflow_lock)
+        try
+            delete!(_overflow, id)
+        finally
+            unlock(_overflow_lock)
+        end
+    else
+        @atomic :release _slot(id).inv = nothing
     end
     return nothing
 end

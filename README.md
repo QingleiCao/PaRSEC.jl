@@ -79,9 +79,11 @@ uses more than one socket's worth of cores:
 
 - **Write tiles first from PaRSEC tasks.** Linux places a page on the NUMA domain of the
   thread that first writes it. A large `Array{T}(undef, ...)` is not written until it is
-  used, so create the tiles that way and initialize them in tasks
-  (`PaRSEC.@spawn tp fill!(OUT(t), 0)` or a copy into `OUT(t)`): each tile then sits next
-  to a PaRSEC worker instead of next to the Julia thread that filled it. Tiled Cholesky
+  used, so create the tiles that way and initialize them in tasks: each tile then sits
+  next to a PaRSEC worker instead of next to the Julia thread that filled it.
+  `PaRSEC.copy_tiles(ctx, A)` and `PaRSEC.zeros_tiles(ctx, T, (nb, nb), nt, nt)` do this
+  (one task per tile), or spawn your own `fill!(OUT(t), x)` or `copyto!(OUT(t), IN(s))`
+  tasks. Only tiles above about 128 KB get pages of their own. Tiled Cholesky
   (n = 16,384) on 64 cores of 2 × EPYC 7742 went from 926 to 1,135 GFlop/s with tiles of
   512, and from 680 to 1,472 GFlop/s with tiles of 256 (one Julia thread in both runs),
   where each task does less work per byte it reads.
@@ -235,7 +237,10 @@ turns that into a failure. `PARSEC_TEST_GPUS=all` runs the GPU tests on all devi
 `benchmark/` holds scripts for tiled Cholesky with the profiler (`cholesky_cpu.jl`), the
 cost of an empty task against the same task inserted from C (`overhead.jl`,
 `dtd_overhead.c`), GEMM chains on 1–8 GPUs (`gemm_gpu.jl`) and a tile chain across ranks
-(`dist_chain.jl`).
+(`dist_chain.jl`). `benchmark/compare/` compares PaRSEC.jl with DPLASMA and Dagger.jl on
+tiled Cholesky and GEMM on CPUs and 1–8 GPUs (`parsecjl.jl`, `dagger.jl` and the `run_*.sh`
+drivers), and runs Cholesky over MPI ranks with a `TileCollection` (`dist_cholesky.jl`,
+`run_dist.sh`); on three 16-core nodes it ran at the speed of DPLASMA's own Cholesky.
 
 Single runs with PaRSEC 4.0.2411 on 2 × EPYC 7742 and 8 × A100-80GB, for orientation:
 

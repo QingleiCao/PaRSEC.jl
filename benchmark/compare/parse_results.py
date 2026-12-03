@@ -4,7 +4,8 @@ Julia systems print "BENCH key=value ..." lines. DPLASMA prints
   [****] TIME(s) t : dpotrf PxQxg= ... : g gflops - ENQ&PROG&DEST t2 : g2 gflops ...
 for PTG and "[****] TIME(s) t : PxQ= ... : g gflops" for DTD. For PTG the whole taskpool
 lifetime (ENQ&PROG&DEST) is used, which is what the Julia timings cover; the factorisation
-time alone is kept as seconds_core."""
+time alone is kept as seconds_core. Distributed runs (dist_*.log) add the number of MPI
+ranks; every other run has one."""
 import csv, glob, os, re, sys
 
 res = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/parsec-jl-build/results")
@@ -31,10 +32,11 @@ for path in sorted(glob.glob(os.path.join(res, "*.log"))):
             rows.append(dict(section=section, system=kv["system"], kernel=kv["kernel"], device=kv["device"],
                              threads=int(kv["threads"]), gpus=int(kv["gpus"]), n=int(kv["n"]), nb=int(kv["nb"]),
                              rep=int(kv.get("rep", 1)), seconds=float(kv["seconds"]), seconds_core="",
-                             gflops=float(kv["gflops"]), check=kv["check"], variant=kv.get("variant", "")))
+                             gflops=float(kv["gflops"]), check=kv["check"], variant=kv.get("variant", ""),
+                             ranks=int(kv.get("ranks", 1))))
         elif line.startswith("DPLASMA ") and "TIME(s)" in line:
-            m = re.match(r"DPLASMA bin=(\S+) args=\[(.*?)\]", line)
-            binary, args = m.group(1), m.group(2)
+            m = re.match(r"DPLASMA bin=(\S+)(?: ranks=(\d+))? args=\[(.*?)\]", line)
+            binary, ranks, args = m.group(1), int(m.group(2) or 1), m.group(3)
             if args == "profile":
                 continue
             a = args.split()
@@ -47,11 +49,11 @@ for path in sorted(glob.glob(os.path.join(res, "*.log"))):
             m2 = re.search(r"ENQ&PROG&DEST\s+([\d.]+)", line)
             total = float(m2.group(1)) if m2 else core
             flops = n ** 3 / 3 if kernel == "potrf" else 2.0 * n ** 3
-            key = (section, binary, args)
+            key = (section, binary, ranks, args)
             rep[key] = rep.get(key, 0) + 1
             rows.append(dict(section=section, system=system, kernel=kernel, device="gpu" if g > 0 else "cpu",
                              threads=th, gpus=g, n=n, nb=nb, rep=rep[key], seconds=total, seconds_core=core,
-                             gflops=flops / total / 1e9, check="", variant=""))
+                             gflops=flops / total / 1e9, check="", variant="", ranks=ranks))
 out = os.path.join(res, "results.csv")
 with open(out, "w", newline="") as f:
     w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else ["section"])

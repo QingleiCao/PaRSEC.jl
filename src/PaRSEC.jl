@@ -65,6 +65,7 @@ include("taskpool.jl")
 include("collection.jl")
 include("hooks.jl")
 include("spawn.jl")
+include("tiles.jl")
 
 function __init__()
     loaded = _library_version(PaRSEC_jll.libparsec_path)

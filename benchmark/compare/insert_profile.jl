@@ -1,5 +1,5 @@
 # Where PaRSEC.jl's time per task goes with small tiles.
-#   julia -t 1 insert_profile.jl <n> <nb> <threads>
+#   julia -t 1 insert_profile.jl <n> <nb> <threads>      (PROFILE=0: timings only)
 # 1. Cholesky with MKL kernels: total time, and when the inserting thread finished inserting.
 # 2. The same task graph with empty bodies: the runtime's cost alone (insertion, scheduling,
 #    body calls), against the number of tasks.

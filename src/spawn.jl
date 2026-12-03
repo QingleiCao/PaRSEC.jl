@@ -129,11 +129,11 @@ function _insert!(tp::Taskpool, name::String, thunk, data::NTuple{N, Datum},
     for i in 1:N
         d = data[i]
         if modes[i] == MODE_IN
-            releases === _no_counters && (releases = Counter[])
+            releases === _no_counters && (releases = sizehint!(Counter[], N))
             Threads.atomic_add!(d.readers, 1)
             push!(releases, d.readers)
         elseif d.readers[] > 0
-            waits === _no_counters && (waits = Counter[])
+            waits === _no_counters && (waits = sizehint!(Counter[], N))
             push!(waits, d.readers)
             d.readers = Counter(0)
         end
@@ -151,8 +151,16 @@ function _insert!(tp::Taskpool, name::String, thunk, data::NTuple{N, Datum},
     return nothing
 end
 
-_default_name(f) = string(nameof(typeof(f)))
-_default_name(f::Function) = string(nameof(f))
+# The default task name, made once per function type rather than once per task.
+function _default_name(f::F) where {F}
+    name = _type_name(F)
+    return name === nothing ? _runtime_name(f) : name
+end
+@generated function _type_name(::Type{F}) where {F}
+    F <: Function ? (isdefined(F, :instance) ? string(nameof(F.instance)) : nothing) : string(nameof(F))
+end
+_runtime_name(f::Function) = string(nameof(f))
+_runtime_name(f) = string(nameof(typeof(f)))
 
 # the tracked arguments, in order, as a tuple
 @inline _accesses() = ()

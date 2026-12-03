@@ -54,8 +54,8 @@ SUMMARY_POINTS = [
     f"first, so that their memory sits next to the cores that use them, it reaches "
     f"{pct(K[('fg', 'PaRSEC.jl numa now', 256)], K[('fg', 'DPLASMA (DTD)', 256)])} of DTD with 45,760 tasks and "
     f"{pct(K[('fg', 'PaRSEC.jl numa now', 128)], K[('fg', 'DPLASMA (DTD)', 128)])} with 357,760. There, inserting "
-    f"the tasks from Julia, about 4.5 µs each and three quarters of it inside PaRSEC's own insert function, "
-    f"sets the limit.",
+    f"the tasks from Julia, about {spd('new', 'us') if SPD else 4.5:.1f} µs each and three quarters of it inside "
+    f"PaRSEC's own insert function, sets the limit.",
     f"<b>CPU: on par up to 32 cores; the rest is memory placement.</b> PaRSEC.jl reaches "
     f"{pct(K[('cpu', 'PaRSEC.jl now', 8)], K[('cpu', 'DPLASMA (PTG)', 8)])} of DPLASMA on 8 cores, "
     f"{pct(K[('cpu', 'PaRSEC.jl now', 32)], K[('cpu', 'DPLASMA (PTG)', 32)])} on 32, and "
@@ -164,12 +164,12 @@ PROF_INTRO = (
     "from before and after the fixes.")
 
 CPU_PROF_TEXT = (
-    "On 64 cores (Figure 7), PaRSEC.jl's workers spend 84.5% of their time in task bodies, i.e. in BLAS. The "
+    "On 64 cores (Figure 8), PaRSEC.jl's workers spend 84.5% of their time in task bodies, i.e. in BLAS. The "
     "other 15.5% is the runtime, waiting for dependencies and the end of the graph, where fewer tasks are ready "
     "than cores. Inside the bodies, a gemm on a 512 tile takes 15.1 ms. On one core with nothing else running, "
     "the same call takes about 8 ms (33.7 GFlop/s). With 64 cores busy, each core gets less memory bandwidth "
     "and cache, which slows every system: DPLASMA averages 19.2 GFlop/s per core at 64 cores. "
-    + ("Where the tiles' memory lives explains most of the rest (Table 9). The node has 8 NUMA domains. A page is "
+    + ("Where the tiles' memory lives explains most of the rest (Table 11). The node has 8 NUMA domains. A page is "
        "placed on the domain of the thread that first writes it, and the benchmark's tiles are first written by "
        "Julia threads. If PaRSEC's workers write the tiles first instead (the copy of the matrix runs as PaRSEC "
        f"tasks), PaRSEC.jl reaches {fmt(K[('cpu', 'PaRSEC.jl numa', 64)])} GFlop/s on 64 cores, "
@@ -181,14 +181,14 @@ CPU_PROF_TEXT = (
        "not changes to the package."
        if HAVE_NUMA else ""))
 CPU_PROF_CAPTION = (
-    "<b>Figure 7.</b> PaRSEC.jl on 64 CPU threads, n = 16,384, tiles of 512 (first run). (a) Time in task "
+    "<b>Figure 8.</b> PaRSEC.jl on 64 CPU threads, n = 16,384, tiles of 512 (first run). (a) Time in task "
     "bodies per kind of task, summed over threads. (b) Share of all thread time spent in bodies.")
 NUMA_CAPTION = ("PaRSEC.jl on 64 and 128 threads, GFlop/s (median of runs 2 and 3): which threads first write "
                 "the tiles (Julia's or PaRSEC's workers), and how many Julia threads run next to PaRSEC's workers.")
 
 GPU_PROF_TEXT = (
-    f"Figure 8 shows one traced Cholesky on one A100 (n = 40,960, 210 tiles of 32 MB, 1,540 tasks) per system "
-    f"and version, and Figure 9 and Table 10 break the time down. Before the fixes, PaRSEC.jl spent the first 0.8 s "
+    f"Figure 9 shows one traced Cholesky on one A100 (n = 40,960, 210 tiles of 32 MB, 1,540 tasks) per system "
+    f"and version, and Figure 10 and Table 12 break the time down. Before the fixes, PaRSEC.jl spent the first 0.8 s "
     f"page-locking tiles one by one, with the GPU idle, and the last 0.24 s unlocking them. During the "
     f"factorization its GPU-driving thread waited for the GPU {PB.get('sync_n', 0)} times "
     f"({PB.get('sync_s', 0):.2f} s; section 6). After the fixes there are no page-locking calls, no host waits and "
@@ -203,24 +203,24 @@ GPU_PROF_TEXT = (
     f"{100 * DG.get('kernel_busy_s', 0) / max(DG.get('window_s', 1), 1e-9):.0f}% of the time. On the host it "
     f"creates a CUDA stream per task ({stream_creates:,} calls).")
 GPU_TL_CAPTION = (
-    "<b>Figure 8.</b> One Cholesky on one A100 (n = 40,960, tiles of 2,048), traced with Nsight Systems, from "
+    "<b>Figure 9.</b> One Cholesky on one A100 (n = 40,960, tiles of 2,048), traced with Nsight Systems, from "
     "the start of the timed run. Lanes: GPU kernels; host-to-GPU and GPU-to-host tile copies (8-byte scalar "
     "copies omitted); the host's page-locking calls; host calls that wait for the GPU.")
 GPU_ACT_CAPTION = (
-    "<b>Figure 9.</b> The same runs split by what the GPU does: computing (any kernel running), only copying, idle "
+    "<b>Figure 10.</b> The same runs split by what the GPU does: computing (any kernel running), only copying, idle "
     "while the host page-locks or unlocks memory, idle otherwise.")
 
 MG_PROF_TEXT = (
-    f"Page-locking memory for the GPUs gets slower with every GPU in the process (Table 11): the driver maps each "
+    f"Page-locking memory for the GPUs gets slower with every GPU in the process (Table 13): the driver maps each "
     f"registered page for every device. Registering a 32 MB tile took {reg_ms(1):.1f} ms with one GPU, "
     f"{reg_ms(2):.1f} ms with two and {reg_ms(8):.1f} ms with eight. While it runs, the other threads' CUDA calls "
     f"wait, so no GPU gets new work. Before the fixes PaRSEC.jl registered each tile when it inserted the first "
     f"GPU task using it. On eight GPUs that took {reg_s('PaRSEC.jl', 8):.1f} s per factorization, plus "
     f"{reg_s('PaRSEC.jl', 8, 'unregister_s'):.1f} s to unlock. DPLASMA registers the matrix with a few large calls, "
     f"which are faster per byte, but still needs {reg_s('DPLASMA', 8):.1f} s for eight GPUs, against a "
-    f"factorization of under one second (Figure 10). Copies from pageable memory avoid all of this: each GPU's "
+    f"factorization of under one second (Figure 11). Copies from pageable memory avoid all of this: each GPU's "
     f"driving thread makes its own copies through the driver's staging buffers. That is why pageable memory is "
-    f"now the default, and it is faster end to end on every GPU count (section 4.4). Figure 10 also shows the "
+    f"now the default, and it is faster end to end on every GPU count (section 4.4). Figure 11 also shows the "
     f"second problem before the fixes: nearly all the work ran on one GPU (GPU 7). PaRSEC sends a GPU task to the "
     f"device that holds the newest copy of the data it writes, and otherwise to the least loaded one; with tasks "
     f"arriving slowly during registration, one GPU collected the tiles. With DPLASMA's 2D-cyclic map given "
@@ -237,16 +237,162 @@ MG_PROF_TEXT = (
     f"{_pcts(BINS_DPL)}%), and the factorization takes {BINS_PJL.get('factorization_s', float('nan')):.2f} s on eight "
     f"GPUs, against DPLASMA's {BINS_DPL.get('factorization_s', float('nan')):.2f} s.")
 GPU8_CAPTION = (
-    "<b>Figure 10.</b> Cholesky on eight A100s (n = 61,440): kernels per GPU and the host's page-locking calls, "
+    "<b>Figure 11.</b> Cholesky on eight A100s (n = 61,440): kernels per GPU and the host's page-locking calls, "
     "from the start of the timed run. Each panel has its own time axis.")
 
 # ─── 6 What was fixed ────────────────────────────────────────────────────────
+# Insertion speedups and the tile helpers (run_speedups.sh), when measured
+def _pc(a, b):
+    if not (a == a and b == b and a): return "–"
+    c_ = round(100 * (b - a) / a)
+    return f"{c_:+d}%" if c_ else "0%"
+HAVE_SPD = bool(SPD)
+_us0, _us1 = spd('base', 'us'), spd('new', 'us')
+_gain = (_us0 - _us1) / _us0 if _us0 == _us0 and _us1 == _us1 else float("nan")
+SPEED_TEXT = (
+    "After the first version of this report, the Julia side of insertion was trimmed, guided by a profile of "
+    "the inserting thread: with empty task bodies, about two thirds of its time is in PaRSEC's insert function "
+    "(which DTD calls too) and one third in Julia. The largest Julia item, about a tenth of the total, was "
+    "registering the task in the table that maps it to its Julia function and arguments: a spin lock taken by "
+    "the inserting thread for every task and again by the worker that runs it, around a dictionary. The table is "
+    "now a ring of slots indexed by task id, which the inserting thread fills with one compare-and-swap and the "
+    "worker empties with one atomic store; a slot whose previous task is still pending after 16,384 more "
+    "insertions sends the new entry to a locked dictionary instead. The task class is also looked up with a key "
+    "of concrete type instead of a tuple of type <font face='Courier'>Any</font>, the default task name is made "
+    "once per function instead of once per task, and the lists of readers a task waits for are allocated at "
+    "their final size. After these changes PaRSEC's insert function takes about three quarters of the inserting "
+    "thread's time. "
+    + (f"With empty task bodies on {SPD_THREADS} threads (357,760 tasks, the graph of Cholesky with tiles of 128"
+       f"{', on one 16-core node of the partition of section 4.5' if SPD_HOST != 'guyot' else ''}), the "
+       f"inserting thread spent {_us0:.2f} µs per task before and {_us1:.2f} µs after "
+       f"({'a gain of ' + format(100 * _gain, '.0f') + '%' if _gain >= 0.03 else 'no measurable change'}), "
+       f"and allocated {spd('base', 'bytes'):.0f} and {spd('new', 'bytes'):.0f} bytes per task"
+       + (f"; on a 16-core node of section 4.5's partition (32 threads) the time per task went from "
+          f"{SPDH['base']:.2f} to {SPDH['new']:.2f} µs" if len(SPDH) == 2 else "") +
+       f". With tiles first "
+       f"written by PaRSEC's workers, Cholesky with tiles of 128 ran at {fmt(spd('base', 'fg', 128))} GFlop/s "
+       f"before and {fmt(spd('new', 'fg', 128))} after, and with tiles of 256 at {fmt(spd('base', 'fg', 256))} "
+       f"and {fmt(spd('new', 'fg', 256))} (Table 7; both versions in the same job, alternating). " if HAVE_SPD else "")
+    + "The package now also has <font face='Courier'>PaRSEC.copy_tiles</font> and "
+    "<font face='Courier'>PaRSEC.zeros_tiles</font>, which make tiles whose memory PaRSEC's workers write "
+    "first, one task per tile, as the benchmark did by hand.")
+SPEED_TABLE = [["", "before", "after", "change"],
+    ["inserting thread, empty bodies, µs per task", f"{spd('base', 'us'):.2f}", f"{spd('new', 'us'):.2f}",
+     _pc(spd('base', 'us'), spd('new', 'us'))],
+    ["allocated, bytes per task", f"{spd('base', 'bytes'):.0f}", f"{spd('new', 'bytes'):.0f}",
+     _pc(spd('base', 'bytes'), spd('new', 'bytes'))],
+    ["empty graph, insert and run (s), tiles of 128", f"{spd('base', 'insert', 'empty', 128):.2f}",
+     f"{spd('new', 'insert', 'empty', 128):.2f}",
+     _pc(spd('base', 'insert', 'empty', 128), spd('new', 'insert', 'empty', 128))],
+    ["empty graph, insert and run (s), tiles of 256", f"{spd('base', 'insert', 'empty', 256):.2f}",
+     f"{spd('new', 'insert', 'empty', 256):.2f}",
+     _pc(spd('base', 'insert', 'empty', 256), spd('new', 'insert', 'empty', 256))],
+    ["Cholesky, NUMA-aware tiles of 128 (GFlop/s)", fmt(spd('base', 'fg', 128)), fmt(spd('new', 'fg', 128)),
+     _pc(spd('base', 'fg', 128), spd('new', 'fg', 128))],
+    ["Cholesky, NUMA-aware tiles of 256 (GFlop/s)", fmt(spd('base', 'fg', 256)), fmt(spd('new', 'fg', 256)),
+     _pc(spd('base', 'fg', 256), spd('new', 'fg', 256))],
+]
+
+# ─── several nodes (run_dist.sh: dist_pingpong, dist_check, dist_scaling) ────
+def _dlog(name):
+    p_ = os.path.join(RES, f"dist_{name}.log")
+    return [l.rstrip("\n") for l in open(p_, errors="replace")] if os.path.exists(p_) else []
+_dsc = df[df.section == "dist_scaling"] if "ranks" in df else df.iloc[:0]
+HAVE_DIST = len(_dsc) > 0
+DNODES = sorted(int(r) for r in _dsc.ranks.unique()) if HAVE_DIST else []
+def dg(system, r):
+    return med(_dsc[(_dsc.system == system) & (_dsc.ranks == r)])
+_pp = [_kv(l) for l in _dlog("pingpong") if l.startswith("PINGPONG ")]
+def _ppv(nbytes, key):
+    v_ = [float(d[key]) for d in _pp if int(d["bytes"]) == nbytes]
+    return float(np.median(v_)) if v_ else float("nan")
+_cpu = {l.split(":", 1)[0][6:].strip(): l.split(":", 1)[1].strip() for l in _dlog("pingpong") if l.startswith("LSCPU ")}
+_ib = [l[3:].strip() for l in _dlog("pingpong") if l.startswith("IB ") and "Rate" in l]
+_chk = [_kv(l) for l in _dlog("check") if l.startswith("BENCH ")]
+_dchk = [l for l in _dlog("check") if "CORRECT" in l]
+DIST_ROWS = [["nodes", "PaRSEC.jl", "DPLASMA (PTG)", "DPLASMA (DTD)", "PaRSEC.jl / PTG", "PaRSEC.jl / DTD"]]
+for r_ in DNODES:
+    a_, p_, d_ = dg("PaRSEC.jl", r_), dg("DPLASMA (PTG)", r_), dg("DPLASMA (DTD)", r_)
+    DIST_ROWS.append([str(r_), fmt(a_), fmt(p_), fmt(d_), pct(a_, p_), pct(a_, d_)])
+if HAVE_DIST:
+    _n = int(_dsc.n.iloc[0]); _nb = int(_dsc.nb.iloc[0]); _t = int(_dsc.threads.iloc[0]); _R = max(DNODES)
+    _cores = (int(_cpu.get("Core(s) per socket", "0")) * int(_cpu.get("Socket(s)", "0"))) if _cpu else 0
+    _eff = lambda s_: 100 * dg(s_, _R) / (_R * dg(s_, 1)) if dg(s_, 1) == dg(s_, 1) else float("nan")
+    _ipo = os.path.join(RES, "ipoib", "dist_scaling.log")
+    _ipr = {}
+    if os.path.exists(_ipo):     # the same runs with libfabric's TCP provider on the IPoIB interface
+        for l in open(_ipo):
+            if l.startswith("BENCH "):
+                kv = _kv(l)
+                if int(kv["rep"]) > 1: _ipr.setdefault(("PaRSEC.jl", int(kv["ranks"])), []).append(float(kv["gflops"]))
+            elif l.startswith("DPLASMA ") and "TIME(s)" in l:
+                m_ = re.search(r"bin=(\S+) ranks=(\d+).*?:\s+([\d.]+) gflops", l)
+                if m_: _ipr.setdefault(("DPLASMA (DTD)" if m_.group(1).endswith("_dtd") else "DPLASMA (PTG)",
+                                        int(m_.group(2))), []).append(float(m_.group(3)))
+    _ipd = max([abs(np.median(v_) / dg(k_[0], k_[1]) - 1) for k_, v_ in _ipr.items() if dg(k_[0], k_[1]) == dg(k_[0], k_[1])] or [float("nan")])
+    _smt = int(_cpu.get("Thread(s) per core", "1")) if _cpu else 1
+    _nt = _n // _nb
+    _lat = sorted(float(d["one_way_us"]) for d in _pp if int(d["bytes"]) == 8)
+    DIST_TEXT = (
+        f"With several MPI ranks, tiles live in a <font face='Courier'>PaRSEC.TileCollection</font> whose owner "
+        f"function maps each tile to a rank, and every rank inserts the whole task graph: PaRSEC runs each task on "
+        f"the rank that owns the tile it writes and sends it the tiles it reads. The benchmark "
+        f"(<font face='Courier'>dist_cholesky.jl</font>) uses DPLASMA's block-cyclic map over a P × 1 grid of "
+        f"ranks and DPLASMA's priorities, and generates the matrix in tasks on the owners of the tiles. It ran on "
+        f"up to {_R} nodes of another partition, each with one {_cpu.get('Model name', 'AMD EPYC')} ({_cores} cores, "
+        f"{_smt * _cores} hardware threads) and 64 GB, one rank per node with {_t} worker threads, n = {_n:,} and "
+        f"tiles of {_nb}; DPLASMA's PTG and DTD versions ran with the same settings. All three use the same MPI "
+        f"library, MPICH from MPICH_jll 5.0.3 (as in Table 3), which PaRSEC_jll links to. Its built-in libfabric has only TCP "
+        f"transports, so messages go over TCP rather than over the nodes' InfiniBand: MPI.jl measured "
+        f"{_lat[0]:.0f}–{_lat[-1]:.0f} µs one way for 8 bytes and {_ppv(32 << 20, 'GB_per_s'):.1f} GB/s for 32 MB "
+        f"between two nodes"
+        + (f". Running the same experiment with the TCP transport on the IPoIB interface changed no result by more "
+           f"than {100 * _ipd:.0f}%" if _ipr else "") +
+        f". PaRSEC.jl reached {fmt(dg('PaRSEC.jl', 1))} GFlop/s on one node and {fmt(dg('PaRSEC.jl', _R))} on {_R} "
+        f"({_eff('PaRSEC.jl'):.0f}% parallel efficiency), against {fmt(dg('DPLASMA (PTG)', _R))} for DPLASMA's PTG "
+        f"version ({_eff('DPLASMA (PTG)'):.0f}%) and {fmt(dg('DPLASMA (DTD)', _R))} for its DTD version "
+        f"({_eff('DPLASMA (DTD)'):.0f}%) (Figure 7, Table 10). With tiles of {_nb} a task runs for milliseconds, so "
+        f"what the Julia layer adds per task does not show, as on one node with large tiles; every rank inserting "
+        f"all {_nt + _nt * (_nt - 1) + (_nt - 2) * (_nt - 1) * _nt // 6:,} tasks, including those it does not run, did not slow it "
+        f"down at this scale. "
+        f"DPLASMA's DTD tester reports one run per configuration; the other numbers are medians of runs 2 and 3.")
+    DIST_SUMMARY = (
+        f"Distributed over {_R} CPU nodes with MPI, PaRSEC.jl ran the factorization at "
+        f"{pct(dg('PaRSEC.jl', _R), dg('DPLASMA (PTG)', _R))} of the speed of DPLASMA's PTG version and "
+        f"{pct(dg('PaRSEC.jl', _R), dg('DPLASMA (DTD)', _R))} of its DTD version (section 4.5). ")
+    _res = [float(d["check"]) for d in _chk if d.get("check", "NaN") not in ("NaN", "nan")]
+    def _sci(v_): m_, e_ = f"{v_:.1e}".split("e"); return f"{m_}·10<super>{int(e_)}</super>".replace("-", "−")
+    DIST_CHECK = (
+        f"Correctness: PaRSEC.jl's factor, gathered on rank 0, gave ||A − L L<super>T</super>|| / ||A|| = "
+        + (_sci(_res[0]) if min(_res) == max(_res) else f"{_sci(min(_res))} to {_sci(max(_res))}") +
+        f" on 1 and {_R} ranks (n = 6,144, tiles of 256)" if _res else
+        "Correctness: the residual check did not run") + (
+        f"; DPLASMA's own checks reported {', '.join(sorted(set('INCORRECT' if 'INCORRECT' in l else 'CORRECT' for l in _dchk)))}."
+        if _dchk else ".")
+
+_ci = next(i_ for i_, b_ in enumerate(SUMMARY_POINTS) if b_.startswith("<b>Correct"))
+if HAVE_DIST:
+    SUMMARY_POINTS.insert(_ci, (
+        f"<b>Several nodes: on par with DPLASMA.</b> Distributed over {_R} CPU nodes with MPI (one rank per node, "
+        f"tiles in a <font face='Courier'>TileCollection</font>), PaRSEC.jl's Cholesky ran at "
+        f"{fmt(dg('PaRSEC.jl', _R))} GFlop/s, against {fmt(dg('DPLASMA (PTG)', _R))} for DPLASMA's PTG version and "
+        f"{fmt(dg('DPLASMA (DTD)', _R))} for its DTD version, with {_eff('PaRSEC.jl'):.0f}% parallel efficiency "
+        f"(section 4.5)."))
+    _ci += 1
+if HAVE_SPD:
+    SUMMARY_POINTS.insert(_ci, (
+        f"<b>Cheaper insertion, and helpers for tile placement.</b> A lock-free table of task entries and fewer "
+        f"allocations cut the inserting thread's time per task from {spd('base', 'us'):.2f} to "
+        f"{spd('new', 'us'):.2f} µs on 64 threads; most of what remains is PaRSEC's insert function. "
+        f"<font face='Courier'>PaRSEC.copy_tiles</font> and <font face='Courier'>zeros_tiles</font> make tiles "
+        f"that PaRSEC's workers write first (section 4.2)."))
+
 FIX_TEXT = (
-    "Figure 11 adds the changes one at a time, on one GPU and on eight. Table 12 lists them, says whether each is "
+    "Figure 12 adds the changes one at a time, on one GPU and on eight. Table 14 lists them, says whether each is "
     "in the package or in the application (the benchmark), and gives the evidence for it. The package changes "
     "are on branch <font face='Courier'>gpu-gap-fixes</font>.")
 FIX_CAPTION = (
-    "<b>Figure 11.</b> Cholesky TFlop/s after each change, end to end; each step adds one change to the one "
+    "<b>Figure 12.</b> Cholesky TFlop/s after each change, end to end; each step adds one change to the one "
     "above it, and the last bar pins the matrix before the run instead. Dashed: DPLASMA's factorization time; "
     "dotted: its whole lifetime. The steps were measured in successive jobs on the same node, each against the "
     "code of the previous step; the last two rows come from the job that introduced write-back. The final job "
@@ -256,7 +402,7 @@ FIX_CAPTION = (
 FIX_TABLE = [["change", "where", "why (evidence)"],
     ["host memory stays pageable by default; <font face='Courier'>PaRSEC.init(pin = true)</font> restores "
      "page-locking on first use", "package",
-     "registration stalls all GPUs and costs 4 ms per tile on one GPU, 16 ms on eight (Table 11); pageable is "
+     "registration stalls all GPUs and costs 4 ms per tile on one GPU, 16 ms on eight (Table 13); pageable is "
      "faster end to end on 1 to 8 GPUs"],
     ["<font face='Courier'>PaRSEC.pin(ctx, x)</font> / <font face='Courier'>unpin</font>: page-lock arrays once "
      "for the context", "package", "asynchronous copies without registering inside the task graph, which is "
@@ -275,8 +421,15 @@ FIX_TABLE = [["change", "where", "why (evidence)"],
     ["insert throttle: resume after a few hundred tasks have run, never sleep a whole millisecond", "package",
      "no measurable effect (section 4.2); kept because the inserting thread no longer sleeps in 1 ms steps "
      "while the workers drain the backlog"],
-    ["README: write tiles first from PaRSEC tasks; one Julia thread when PaRSEC uses all cores", "documentation",
+    ["<font face='Courier'>PaRSEC.copy_tiles</font>, <font face='Courier'>PaRSEC.zeros_tiles</font>: tiles "
+     "first written by PaRSEC's workers; README: one Julia thread when PaRSEC uses all cores",
+     "package (API); documentation",
      "tiles written by Julia sit on few NUMA domains: 2.2× slower with tiles of 256 on 64 cores (Table 6)"],
+    ["insertion: lock-free table of task entries, task class key of concrete type, default name once per "
+     "function, reader lists allocated once", "package",
+     (f"inserting thread {spd('base', 'us'):.2f} → {spd('new', 'us'):.2f} µs per task, "
+      f"{spd('base', 'bytes'):.0f} → {spd('new', 'bytes'):.0f} bytes (Table 7)") if HAVE_SPD else
+     "one lock taken twice per task by all threads; allocations per task"],
     ["GEMM: each GPU starts its updates of C at a different step", "benchmark",
      "all GPUs fetched the same tiles of A and B from the host at once; now they come over NVLink from the GPU "
      "that fetched them first (section 5.3)"],
@@ -309,8 +462,13 @@ CORRECT_TEXT = (
     "that fix; PaRSEC.jl still uses one GPU by default.")
 
 LIMITS = [
-    "One node (2 × 64-core AMD EPYC 7742, 8 NUMA domains, 8 A100-SXM4-80GB). Distributed runs (MPI) were "
-    "tested for correctness, not performance.",
+    ("One node (2 × 64-core AMD EPYC 7742, 8 NUMA domains, 8 A100-SXM4-80GB) for everything but section 4.5, "
+     "whose distributed runs cover three CPU nodes, one problem size and one rank per node, with MPI over TCP; "
+     "distributed GPU "
+     "runs were not possible here (the multi-node partition has AMD GPUs, which PaRSEC.jl does not support)."
+     if HAVE_DIST else
+     "One node (2 × 64-core AMD EPYC 7742, 8 NUMA domains, 8 A100-SXM4-80GB). Distributed runs (MPI) were "
+     "tested for correctness, not performance."),
     "Two runs per configuration count (the first is dropped); the bars in the figures span all runs.",
 
     "Placing tiles on NUMA domains is left to the application (README); the benchmark's default runs write the "
@@ -328,11 +486,16 @@ NEXT_STEPS = [
     "<b>Page-locking inside a taskpool.</b> <font face='Courier'>PaRSEC.pin</font> covers arrays the program "
     "keeps. Arrays of a single taskpool could be registered with one call per contiguous allocation, which is "
     "2–3 times faster per byte than per tile.",
-    "<b>Per-task cost.</b> About a quarter of the 4.5 µs per task is the Julia side of insertion (task class "
-    "lookup by name, argument tuple, invocation table). Caching the class per call site and removing the "
-    "remaining allocations would matter for graphs of hundreds of thousands of small tasks.",
-    "<b>Many cores and small tiles.</b> A helper that allocates tiles and first-writes them from PaRSEC's "
-    "workers would save applications from doing it by hand (the README shows how); it is worth up to 2.2× here.",
+    "<b>Per-task cost.</b> What remains of the Julia side of insertion is the argument tuple, the invocation "
+    "entry and a dictionary lookup per tracked array; most of the time per task is in PaRSEC's insert function "
+    "itself, which DTD pays too. Inserting from several threads, which PaRSEC DTD does not allow in one "
+    "taskpool, would be the next step for graphs of millions of small tasks.",
+    "<b>Fast networks.</b> MPI went over TCP in section 4.5 because the libfabric inside MPICH_jll has no "
+    "InfiniBand transport. Using the system's MPI (through MPIPreferences) needs a PaRSEC_jll built against "
+    "MPItrampoline or that MPI; the distributed runs should then be repeated at larger scale.",
+    "<b>Distributed GPUs.</b> Tiles of a <font face='Courier'>TileCollection</font> cannot be used by GPU "
+    "tasks yet; this, and runs on a multi-node system with NVIDIA GPUs, is the main missing piece for "
+    "distributed GPU work.",
     "<b>Upstream.</b> The multi-GPU fix (QingleiCao/parsec#36, for ICLDisco/parsec#878) has to reach PaRSEC before "
     "PaRSEC.jl can use several GPUs by default, and the PaRSEC_jll recipe (Yggdrasil#13642, a draft that pins "
     "4.0.2411) should then move to a PaRSEC with it.",

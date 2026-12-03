@@ -78,6 +78,37 @@ for kind in ("mkl", "empty"):
                       for m_ in [re.search(r"total_s=([\d.]+)", line)] if m_][1:]   # runs 2 and 3
                 INS[(sec, kind, nb)] = float(np.median(v_)) if v_ else float("nan")
 K[("cpu", "PaRSEC.jl numa+jt1", 128)] = g("numa", "PaRSEC.jl", "numa+jt1", threads=128)
+# Insertion speedups, before (base) and after (new), from run_speedups.sh: speed_<what>_<v>.log
+SPD = {}
+SPD_THREADS = 64
+def _kv(line): return dict(re.findall(r"(\w+)=(\S+)", line))
+# guyot (64 threads) when measured there, else a histamine node (32 threads)
+SPD_DIR = RES if os.path.exists(os.path.join(RES, "speed_jlprof_new.log")) else os.path.join(RES, "histamine")
+SPD_HOST = "guyot" if SPD_DIR == RES else "histamine"
+for v_ in ("base", "new"):
+    for what in ("insert", "jlprof", "fg"):
+        p_ = os.path.join(SPD_DIR, f"speed_{what}_{v_}.log")
+        if not os.path.exists(p_): continue
+        for line in open(p_):
+            if line.startswith("INSERT ") or line.startswith("JLPROF ") or line.startswith("BENCH "):
+                kv = _kv(line); r_ = int(kv.get("rep", 1)); SPD_THREADS = int(kv.get("threads", 0))
+                if what == "insert" and r_ > 1:
+                    SPD.setdefault((v_, "insert", kv["kind"], int(kv["nb"])), []).append(float(kv["total_s"]))
+                elif what == "jlprof" and r_ > 1:
+                    SPD.setdefault((v_, "us"), []).append(float(kv["us_per_task"]))
+                    SPD.setdefault((v_, "bytes"), []).append(float(kv["bytes_per_task"]))
+                elif what == "fg" and r_ > 1:
+                    SPD.setdefault((v_, "fg", int(kv["nb"])), []).append(float(kv["gflops"]))
+SPD = {k_: float(np.median(v_)) for k_, v_ in SPD.items() if v_}
+# the same comparison on a 16-core histamine node (32 threads), when it was run there too
+SPDH = {}
+if SPD_HOST == "guyot":
+    for v_ in ("base", "new"):
+        p_ = os.path.join(RES, "histamine", f"speed_jlprof_{v_}.log")
+        if os.path.exists(p_):
+            x_ = [float(_kv(l)["us_per_task"]) for l in open(p_) if l.startswith("JLPROF ") and int(_kv(l)["rep"]) > 1]
+            if x_: SPDH[v_] = float(np.median(x_))
+def spd(*k_): return SPD.get(k_, float("nan"))
 REG = json.load(open(os.path.join(NS, "registration.json"))) if os.path.exists(os.path.join(NS, "registration.json")) else []
 
 HERE = os.path.dirname(os.path.abspath(__file__))

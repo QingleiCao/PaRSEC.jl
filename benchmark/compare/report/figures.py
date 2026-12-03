@@ -20,7 +20,7 @@ if len(_now):
 # tiles first written by PaRSEC's workers, one Julia thread (final3numa: tiles of 512; final3fgnuma: small tiles)
 _numa = df[df.section.isin(["final3numa", "final3fgnuma"]) & (df.system == "PaRSEC.jl") & (df.variant == "numa+jt1")]
 if len(_numa):
-    # small tiles only: on 64 cores with tiles of 512 one Julia thread is not the better setting (Table 9)
+    # small tiles only: on 64 cores with tiles of 512 one Julia thread is not the better setting (Table 11)
     _n512 = _numa[(_numa.section == "final3numa") & (_numa.threads == 64)]
     df = pd.concat([df, _numa[_numa.section == "final3fgnuma"].assign(section="finegrain", system="PaRSEC.jl, NUMA-aware tiles",
                                                                       variant=""),
@@ -243,3 +243,26 @@ if any(v[2] == v[2] for v in vals):
     ft.panel_labels(axes, style="nature", x=-0.02, y=1.1)
     ft.save(fig, "fig_fix_steps"); plt.close(fig); made.append("fig_fix_steps")
     print("steps:", [(v[0][:30], round(v[1], 1), round(v[2], 1)) for v in vals])
+
+# ─── several nodes (MPI, one rank per node) ──────────────────────────────────
+dist = df[(df.section == "dist_scaling") & (df.kernel == "potrf")] if "ranks" in df else df.iloc[:0]
+if len(dist):
+    dist = dist[(dist.rep > 1) | (dist.groupby(["system", "ranks"])["rep"].transform("max") == 1)]
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.5, 2.5), gridspec_kw=dict(wspace=0.3))
+    nodes = sorted(dist.ranks.unique())
+    for s in ("PaRSEC.jl", "DPLASMA (PTG)", "DPLASMA (DTD)"):
+        d = dist[dist.system == s]
+        if not len(d): continue
+        g = d.groupby("ranks")["gflops"]
+        a = pd.DataFrame({"med": g.median(), "lo": g.min(), "hi": g.max()}).reset_index().sort_values("ranks")
+        errbar(a1, a.ranks, a, s)
+        one = a.set_index("ranks")["med"].get(1, np.nan)
+        a2.plot(a.ranks, 100 * a["med"] / (one * a.ranks), markersize=4, label=s, **STY[s])
+    a1.set_xticks(nodes); a2.set_xticks(nodes)
+    a1.set_xlabel("nodes (one MPI rank each)"); a1.set_ylabel("GFlop/s")
+    a1.set_ylim(0, a1.get_ylim()[1] * 1.05)
+    a2.set_xlabel("nodes (one MPI rank each)"); a2.set_ylabel("parallel efficiency (%)")
+    a2.axhline(100, color="0.5", lw=0.7, ls=":"); a2.set_ylim(0, 110)
+    a1.legend(loc="upper left", fontsize=6.5)
+    ft.panel_labels([a1, a2], style="nature", x=-0.16, y=1.02)
+    ft.save(fig, "fig_dist"); plt.close(fig); made.append("fig_dist")
