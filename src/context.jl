@@ -19,6 +19,8 @@ mutable struct Context
     nthreads::Int
     saved_env::Dict{String, Union{Nothing, String}}   # PARSEC_MCA_* values to restore
     collections::Vector{Any}   # open TileCollections
+    pinned::Dict{Ptr{Cvoid}, Any}   # memory page-locked with `pin`: address => (handle, object)
+    autopin::Bool              # page-lock arrays for a taskpool when a GPU task first uses them
 end
 
 const _context = Ref{Union{Nothing, Context}}(nothing)
@@ -46,7 +48,7 @@ function _check_owner(ctx::Context)
 end
 
 """
-    PaRSEC.init(; nthreads = nothing, mca = (), args = String[]) -> Context
+    PaRSEC.init(; nthreads = nothing, gpus = 1, pin = false, mca = (), args = String[]) -> Context
     PaRSEC.init(f; kwargs...)
 
 Start the PaRSEC runtime.
@@ -58,6 +60,12 @@ Start the PaRSEC runtime.
   stale data when it reads, on one GPU, an array that another GPU has written since this
   GPU last cached it. Several GPUs are safe when every array is always used on the same
   device, for example independent chains of tasks.
+- `pin`: page-lock every array a GPU task uses, from its first GPU task to the release of
+  its taskpool (default `false`). Page-locked memory makes PaRSEC's copies asynchronous,
+  but registering it holds up every GPU while it runs and costs more with each GPU (on
+  A100s, about 4 ms per 32 MB with one GPU and 16 ms with eight). Copies from pageable
+  memory are made by each GPU's own thread, and are faster end to end on 1 to 8 A100s.
+  Arrays used in many taskpools are best page-locked once with [`PaRSEC.pin`](@ref).
 - `mca`: PaRSEC MCA parameters as `name => value` pairs, for example
   `mca = ("device_cuda_memory_use" => 50,)`. They are passed through the environment
   (`PARSEC_MCA_<name>`), which is restored by `finalize`; processes started while the
@@ -68,7 +76,7 @@ MPI is initialized with `MPI.THREAD_MULTIPLE` if the program has not done so.
 The second form calls `f(ctx)` and finalizes the runtime afterwards, also when `f` throws.
 """
 function init(; nthreads::Union{Nothing, Integer} = nothing, gpus::Union{Integer, Symbol} = 1,
-              mca = (), args::AbstractVector{<:AbstractString} = String[])
+              pin::Bool = false, mca = (), args::AbstractVector{<:AbstractString} = String[])
     (gpus === :all || (gpus isa Integer && gpus >= 0)) || throw(ArgumentError(
         "gpus must be a non-negative integer or :all, got $(repr(gpus))"))
     _context[] === nothing ||
@@ -105,7 +113,9 @@ function init(; nthreads::Union{Nothing, Integer} = nothing, gpus::Union{Integer
     ptr = GC.@preserve argv_strings argv L.parsec_init(ncores, argc, argv_ref)
     ptr == C_NULL && error("parsec_init failed")
 
-    ctx = Context(ptr, Threads.threadid(), false, Any[], Any[], _nb_cores(ptr), saved_env, Any[])
+    ctx = Context(ptr, Threads.threadid(), false, Any[], Any[], _nb_cores(ptr), saved_env, Any[],
+                  Dict{Ptr{Cvoid}, Any}(), false)
+    ctx.autopin = pin
     _context[] = ctx
     return ctx
 end
@@ -158,17 +168,19 @@ myrank(ctx::Context) =
 Number of CUDA devices PaRSEC has enabled. It is 0 when the PaRSEC library was built
 without CUDA, when no device is visible, or when `device_cuda_enabled` is 0.
 """
-function ngpus(ctx::Context)
-    isopen(ctx) || return 0
-    n = 0
+ngpus(ctx::Context) = isopen(ctx) ? length(_gpu_device_indices()) : 0
+
+# PaRSEC device indices of the CUDA devices, in PaRSEC's order (device 0 is the CPU)
+function _gpu_device_indices()
+    out = Int[]
     type_off = _offsetof(L.parsec_device_module_t, :type)
     for i in 0:Int(unsafe_load(_nb_devices_ptr[])) - 1
         dev = L.parsec_mca_device_get(UInt32(i))
         dev == C_NULL && continue
         type = unsafe_load(Ptr{UInt8}(Ptr{UInt8}(dev) + type_off))
-        (Cint(type) & DEV_CUDA) != 0 && (n += 1)
+        (Cint(type) & DEV_CUDA) != 0 && push!(out, i)
     end
-    return n
+    return out
 end
 
 # Start the scheduler if it is parked.
@@ -207,6 +219,8 @@ function finalize(ctx::Context)
     _park!(ctx)
     _teardown_closed!(ctx)
     foreach(close, copy(ctx.collections))
+    _unpin_all!(ctx)
+    _gpu_finalize_hooks[] === nothing || _gpu_finalize_hooks[]()
     ref = Ref(ctx.ptr)
     state = _gc_safe_enter()
     ccall((:parsec_fini, L.libparsec), Cint, (Ptr{Ptr{L.parsec_context_t}},), ref)

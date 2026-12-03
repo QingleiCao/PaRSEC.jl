@@ -51,7 +51,8 @@ function spawn(tp::Taskpool, f::F, args::Vararg{Any, M};
     _check_distinct(data)
     _check_placement(tp, data, devmask)
     thunk = Thunk(f, map(_store, args))
-    _insert!(tp, String(name), thunk, data, modes, devmask, Cint(priority), map(d -> d.flags, data))
+    flags = devmask == DEV_CUDA ? map((d, a) -> d.flags | a.extra, data, accesses) : map(d -> d.flags, data)
+    _insert!(tp, String(name), thunk, data, modes, devmask, Cint(priority), flags)
     return nothing
 end
 
@@ -76,8 +77,10 @@ function _insert!(tp::Taskpool, name::String, thunk, data::NTuple{N, Datum},
     if devmask == DEV_CUDA
         for i in 1:N
             data[i].gpu_used = true
-            # without PUSHOUT the newest version stays on the device after a write
-            modes[i] != MODE_IN && (flags[i] & OP_PUSHOUT) == 0 && (data[i].gpu_dirty = true)
+            _pin!(tp.ctx, data[i])
+            # without PUSHOUT the newest version stays on the device after a write;
+            # with it (INOUT(x; writeback = true)) the task copies it back to the host
+            modes[i] != MODE_IN && (data[i].gpu_dirty = (flags[i] & OP_PUSHOUT) == 0)
         end
     else
         # a CPU task reads and writes host memory: bring back anything newer on a GPU

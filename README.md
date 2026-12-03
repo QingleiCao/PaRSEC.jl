@@ -95,6 +95,24 @@ end        # host arrays C[i, j] hold the result here
 - PaRSEC reserves most of the free device memory for its own pool. CUDA.jl needs room too
   for temporaries: set, for example, `mca = ("device_cuda_memory_use" => 50,)` (percent).
 - The first GPU task of each kind compiles its kernels inside the task.
+- **Host memory.** PaRSEC copies tiles from pageable memory by default; each GPU's driving
+  thread makes its own copies. `PaRSEC.pin(ctx, arrays)` page-locks arrays for the life of
+  the context, which makes the copies asynchronous: do it once, before the work, for arrays
+  that are used in many taskpools. Registering memory holds up every GPU while it runs and
+  costs more with each GPU (on A100s, about 4 ms per 32 MB tile with one GPU, 16 ms with
+  eight), so registering inside the task graph (`PaRSEC.init(pin = true)`, which page-locks
+  each array on first GPU use for the life of its taskpool) is slower end to end than
+  leaving memory pageable.
+- **Placement.** Without advice PaRSEC runs a GPU task where the data it writes already is,
+  or on the least loaded GPU. `PaRSEC.prefer_gpu!(tp, x, gpu)` pins the tasks that write `x`
+  to one GPU; a 2D-cyclic map of the tiles of a matrix over the GPUs, as DPLASMA uses, keeps
+  the load even and each tile in one place.
+- **Priorities.** `PaRSEC.@spawn tp priority = p f(...)` orders ready tasks. Raising the
+  tasks on the critical path (the next panel of a factorization) keeps several GPUs busy;
+  `benchmark/compare/parsecjl.jl` uses DPLASMA's Cholesky priorities.
+- **Kernels.** CUDA.jl's cuBLAS wrappers upload the scalar arguments (α, β) on every call,
+  and `CUSOLVER.potrf!` reads its status word back, which blocks the thread that drives the
+  GPU. `benchmark/compare/gpu_kernels.jl` shows calls without either.
 - **One GPU is used by default.** `PaRSEC.init(gpus = :all)` enables all of them, and is
   correct when every array is always used on the same device (independent chains of
   tasks are distributed evenly). With arbitrary graphs PaRSEC 4.0.2411 can give a task

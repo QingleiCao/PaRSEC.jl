@@ -181,7 +181,7 @@ function _datum!(tp::Taskpool, t::Tile{T, N}) where {T, N}
         a = c.tiles[t.index]
         nbytes = Csize_t(sizeof(T) * prod(c.tilesize))
         d = Datum(UInt64(t.index), t, a === nothing ? C_NULL : Ptr{Cvoid}(pointer(a)), nbytes,
-                  C_NULL, C_NULL, false, false, Counter(0), c.dc, c.arena, Int(c.owners[t.index]))
+                  C_NULL, C_NULL, false, false, Counter(0), c.dc, c.arena, Int(c.owners[t.index]), nothing, -1)
         c.datums[t.index] = d
     end
     return d

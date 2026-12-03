@@ -14,6 +14,7 @@ A task argument tagged with an access mode. Build one with [`IN`](@ref), [`OUT`]
 struct Access{T}
     mode::UInt8
     val::T
+    extra::Cint          # flags added to this argument on GPU tasks (OP_PUSHOUT)
 end
 
 """
@@ -22,23 +23,30 @@ end
 Declare that a task reads `x`. `x` must be trackable data: an `Array` or a `Ref` whose
 element type is `isbits`. Tasks that only read the same data may run concurrently.
 """
-IN(x) = Access(MODE_IN, _trackable(x))
+IN(x) = Access(MODE_IN, _trackable(x), Cint(0))
 
 """
-    OUT(x)
+    OUT(x; writeback = false)
 
 Declare that a task overwrites `x` without reading its previous content. On a GPU the old
-content is not transferred to the device.
+content is not transferred to the device. For `writeback`, see [`INOUT`](@ref).
 """
-OUT(x) = Access(MODE_OUT, _trackable(x))
+OUT(x; writeback::Bool = false) = Access(MODE_OUT, _trackable(x), writeback ? OP_PUSHOUT : Cint(0))
 
 """
-    INOUT(x)
+    INOUT(x; writeback = false)
 
 Declare that a task reads and modifies `x`. The task runs after every task inserted
 earlier that accesses `x`, and before every later one.
+
+On a GPU the result stays in device memory, where later GPU tasks find it, and is copied
+back to the host array when a CPU task needs it or when the taskpool waits. With
+`writeback = true` it is copied back as soon as this task is done instead. Use it on the
+last write of each array: the copies back then overlap with the rest of the work rather
+than all happening at the end (DPLASMA's factorizations do the same). On a CPU task it
+has no effect.
 """
-INOUT(x) = Access(MODE_INOUT, _trackable(x))
+INOUT(x; writeback::Bool = false) = Access(MODE_INOUT, _trackable(x), writeback ? OP_PUSHOUT : Cint(0))
 
 """
     VAL(x)
@@ -102,6 +110,9 @@ mutable struct Datum
     dc::Ptr{Cvoid}                 # PaRSEC data collection the datum belongs to
     flags::Cint                    # flags of every flow on this datum (DTD arena id)
     owner::Int                     # rank that owns the data
+    pinned::Any                    # GPU back end's handle of the page-locked host memory,
+                                   # `false` if pinning failed, `nothing` if not tried
+    preferred::Int                 # PaRSEC device index of the preferred GPU, -1 for none
 end
 
 # ─── Data collection ─────────────────────────────────────────────────────────

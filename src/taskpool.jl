@@ -136,7 +136,7 @@ function _datum!(tp::Taskpool, object)
     key = UInt64(length(tp.bykey) + 1)
     data = _create_data(tp, key, ptr, nbytes)
     d = Datum(key, object, ptr, nbytes, data, C_NULL, false, false, Counter(0),
-              tp.dc, Cint(0), myrank(tp.ctx))
+              tp.dc, Cint(0), myrank(tp.ctx), nothing, -1)
     push!(tp.bykey, d)
     tp.data[ptr] = d
     return d
@@ -150,10 +150,45 @@ function _create_data(tp::Taskpool, key::UInt64, ptr::Ptr{Cvoid}, nbytes::Csize_
     return data
 end
 
+# PaRSEC runs a GPU task on the preferred device of the first data it writes, if that
+# data has one (otherwise where the data already is, or on the least loaded GPU).
+const _ADVICE_PREFERRED_DEVICE = Cint(0x02)     # PARSEC_DEV_DATA_ADVICE_PREFERRED_DEVICE
+_advise!(d::Datum) = (d.preferred >= 0 && d.data != C_NULL &&
+    L.parsec_advise_data_on_device(d.data, Cint(d.preferred), _ADVICE_PREFERRED_DEVICE); nothing)
+
+"""
+    PaRSEC.prefer_gpu!(tp, x, gpu)
+
+Ask PaRSEC to run the GPU tasks that write `x` on GPU number `gpu` (1 to
+`PaRSEC.ngpus(ctx)`), and to keep `x` there between them. Without a preference PaRSEC
+places each GPU task on the GPU that already holds the data it writes, or on the least
+loaded one, which with several GPUs can move data back and forth. A fixed owner per
+array, for example a 2D cyclic map of the tiles of a matrix over the GPUs, keeps each
+tile on one device:
+
+```julia
+for j in 1:nt, i in j:nt
+    PaRSEC.prefer_gpu!(tp, L[i, j], (i - 1) % 4 * 2 + (j - 1) % 2 + 1)   # 8 GPUs as 4 × 2
+end
+```
+"""
+function prefer_gpu!(tp::Taskpool, x, gpu::Integer)
+    _check_open(tp)
+    idx = _gpu_device_indices()
+    1 <= gpu <= length(idx) || throw(ArgumentError("gpu must be between 1 and $(length(idx)), got $gpu"))
+    d = _datum!(tp, _trackable(x))
+    d.preferred = idx[gpu]
+    _advise!(d)
+    return nothing
+end
+
 function _tile!(tp::Taskpool, d::Datum)
     if d.tile == C_NULL
         # data of a TileCollection is created by its data_of_key callback
-        d.dc == tp.dc && d.data == C_NULL && (d.data = _create_data(tp, d.key, d.ptr, d.nbytes))
+        if d.dc == tp.dc && d.data == C_NULL
+            d.data = _create_data(tp, d.key, d.ptr, d.nbytes)
+            _advise!(d)
+        end
         d.tile = Ptr{Cvoid}(L.parsec_dtd_tile_of(Ptr{_DC}(d.dc), d.key))
         d.tile == C_NULL && error("parsec_dtd_tile_of failed")
     end
@@ -391,6 +426,7 @@ function _teardown!(tp::Taskpool)
     tp.dc = C_NULL
     for d in tp.bykey
         d.data == C_NULL || L.parsec_data_destroy(d.data)
+        _unpin!(d)
     end
     empty!(tp.bykey)
     empty!(tp.data)

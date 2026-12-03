@@ -160,6 +160,80 @@ end
     end
 end
 
+@testset "preferred GPU" begin
+    x = ones(64)
+    PaRSEC.taskpool(ctx) do tp
+        @test_throws ArgumentError PaRSEC.prefer_gpu!(tp, x, 0)
+        @test_throws ArgumentError PaRSEC.prefer_gpu!(tp, x, PaRSEC.ngpus(ctx) + 1)
+        PaRSEC.prefer_gpu!(tp, x, PaRSEC.ngpus(ctx))
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(x), 2.0)
+        wait(tp)                                   # the preference survives the data being recreated
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(x), 2.0)
+    end
+    @test all(==(4.0), x)
+end
+
+@testset "pin for the whole context" begin
+    tiles = [fill(Float64(i), 256) for i in 1:4]
+    @test PaRSEC.pin(ctx, tiles)
+    @test length(ctx.pinned) == 4
+    @test PaRSEC.pin(ctx, tiles[1])                # pinning again is a no-op
+    for _ in 1:2                                   # several taskpools reuse the registration
+        PaRSEC.taskpool(ctx) do tp
+            for t in tiles
+                PaRSEC.@spawn tp device = :cuda scale!(INOUT(t), 2.0)
+            end
+        end
+        @test length(ctx.pinned) == 4
+    end
+    @test [t[1] for t in tiles] == [4.0, 8.0, 12.0, 16.0]
+    PaRSEC.unpin(ctx, tiles)
+    @test isempty(ctx.pinned)
+
+    # with init(pin = true), an array registered by an open taskpool is taken over, and
+    # stays pinned after it
+    @test !ctx.autopin                             # the default: host memory stays pageable
+    ctx.autopin = true
+    y = ones(512)
+    PaRSEC.taskpool(ctx) do tp
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(y), 3.0)
+        wait(tp)
+        @test PaRSEC.pin(ctx, y)
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(y), 3.0)
+    end
+    ctx.autopin = false
+    @test all(==(9.0), y)
+    @test haskey(ctx.pinned, Ptr{Cvoid}(pointer(y)))
+    PaRSEC.taskpool(ctx) do tp                      # pinned memory works in a new taskpool
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(y), 2.0)
+    end
+    @test all(==(18.0), y)
+    PaRSEC.unpin(ctx, y)
+    @test isempty(ctx.pinned)
+    @test_throws ArgumentError PaRSEC.pin(ctx, [:a, :b])
+end
+
+@testset "writeback after the last write" begin
+    x = ones(1024); y = zeros(1024)
+    PaRSEC.taskpool(ctx) do tp
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(x), 2.0)
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(x; writeback = true), 3.0)
+        @test !tp.data[Ptr{Cvoid}(pointer(x))].gpu_dirty      # nothing left to copy back
+        PaRSEC.@spawn tp device = :cuda axpy!(INOUT(y), IN(x), 1.0)   # later GPU readers still work
+        PaRSEC.@spawn tp copyto!(OUT(y), IN(x))                       # and CPU tasks see the result
+        PaRSEC.@spawn tp device = :cuda scale!(OUT(x; writeback = true), 1.0)
+    end
+    @test all(==(6.0), x)
+    @test all(==(6.0), y)
+    # a later write without writeback makes the array pending again
+    PaRSEC.taskpool(ctx) do tp
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(x; writeback = true), 2.0)
+        PaRSEC.@spawn tp device = :cuda scale!(INOUT(x), 2.0)
+        @test tp.data[Ptr{Cvoid}(pointer(x))].gpu_dirty
+    end
+    @test all(==(24.0), x)
+end
+
 @testset "many taskpools with large arrays" begin
     # device memory is released between taskpools: 40 × 64 MB would not fit in the pool
     n = 8_000_000

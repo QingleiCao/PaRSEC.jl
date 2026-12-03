@@ -133,6 +133,114 @@ end
 # Set by a package extension (PaRSECCUDAExt): `run(inv_thunk, ptrs, gpu_device, gpu_stream)`
 # must call `thunk(device, ptrs)` with the device state (context, stream) made current.
 const _gpu_backend = Ref{Any}(nothing)
+# Called by `finalize` before PaRSEC tears its devices down.
+const _gpu_finalize_hooks = Ref{Any}(nothing)
+# `pin(ptr, nbytes)` page-locks host memory for the GPU back end and returns a handle (or
+# `false` if it cannot), `unpin(handle)` undoes it.
+const _gpu_pin = Ref{Any}(nothing)
+const _gpu_unpin = Ref{Any}(nothing)
+
+# PaRSEC copies tiles between host and device with cudaMemcpyAsync. From pageable memory
+# that call returns only once the copy is done, and it is made by the thread that drives
+# the GPU, which then submits nothing else for the duration. Page-locked memory makes
+# the copies asynchronous, but registering memory holds up all GPUs and costs more with
+# each one, so by default host memory stays pageable. With `init(pin = true)` a host array
+# is pinned the first time a GPU task uses it and unpinned when its taskpool is released,
+# unless the application pinned it for the whole context with `pin`.
+function _pin!(ctx::Context, d::Datum)
+    d.pinned === nothing || return nothing
+    pin = _gpu_pin[]
+    d.pinned = (!ctx.autopin || pin === nothing || d.ptr == C_NULL || haskey(ctx.pinned, d.ptr)) ? false :
+               pin(d.ptr, d.nbytes)
+    return nothing
+end
+
+"""
+    PaRSEC.pin(ctx, x) -> Bool
+
+Page-lock the host memory of `x` for every GPU, until [`PaRSEC.unpin`](@ref) or
+[`PaRSEC.finalize`](@ref), whatever `PaRSEC.init(pin = ...)` says. `x` is an `Array` with `isbits` elements, or an array of such
+arrays (for example the tiles of a matrix), whose elements are then pinned one by one.
+Returns `true` if all of the memory is page-locked. Without a GPU back end (CUDA.jl not
+loaded) it does nothing and returns `false`.
+
+Copies between the GPUs and page-locked memory are asynchronous; by default PaRSEC copies
+from pageable memory. Registering memory holds up every GPU of the process while it runs,
+and it costs more with every GPU: on A100s, a 32 MB tile takes about 4 ms with one GPU and
+16 ms with eight. So pin arrays once, before the work starts, if several taskpools use
+them (`PaRSEC.init(pin = true)` instead registers each array inside every taskpool):
+
+```julia
+PaRSEC.pin(ctx, tiles)            # once
+for it in 1:100
+    PaRSEC.taskpool(ctx) do tp ... end   # no registration inside the task graphs
+end
+PaRSEC.unpin(ctx, tiles)          # or let finalize do it
+```
+"""
+function pin(ctx::Context, x)
+    isopen(ctx) || throw(ArgumentError("the PaRSEC context is finalized"))
+    _check_owner(ctx)
+    if x isa AbstractArray && !isbitstype(eltype(x))
+        ok = true
+        for e in x
+            ok &= pin(ctx, e)
+        end
+        return ok
+    end
+    a = _trackable(x)
+    ptr = _host_pointer(a)
+    haskey(ctx.pinned, ptr) && return true
+    pinfn = _gpu_pin[]
+    pinfn === nothing && return false
+    # a taskpool that has not been released may have registered it already: take that over
+    for tp in Iterators.flatten((ctx.open, ctx.closed))
+        d = get(tp.data, ptr, nothing)
+        if d !== nothing && d.pinned !== nothing && d.pinned !== false
+            ctx.pinned[ptr] = (d.pinned, a)
+            d.pinned = false
+            return true
+        end
+    end
+    handle = pinfn(ptr, _host_nbytes(a))
+    handle === false && return false
+    ctx.pinned[ptr] = (handle, a)
+    return true
+end
+
+"""
+    PaRSEC.unpin(ctx, x)
+
+Undo [`PaRSEC.pin`](@ref). Call it once the GPU tasks that use `x` are done (after the
+taskpool's `wait`). Taskpools that use `x` later page-lock it again for their own life.
+"""
+function unpin(ctx::Context, x)
+    isopen(ctx) || return nothing
+    _check_owner(ctx)
+    if x isa AbstractArray && !isbitstype(eltype(x))
+        foreach(e -> unpin(ctx, e), x)
+        return nothing
+    end
+    entry = pop!(ctx.pinned, _host_pointer(_trackable(x)), nothing)
+    entry === nothing || _gpu_unpin[](entry[1])
+    return nothing
+end
+
+function _unpin_all!(ctx::Context)
+    for (handle, _) in values(ctx.pinned)
+        _gpu_unpin[](handle)
+    end
+    empty!(ctx.pinned)
+    return nothing
+end
+
+function _unpin!(d::Datum)
+    if d.pinned !== nothing && d.pinned !== false
+        _gpu_unpin[](d.pinned)
+    end
+    d.pinned = nothing
+    return nothing
+end
 
 function _execute_gpu(id::UInt64, ptrs::Tuple, gpu_device::Ptr{Cvoid}, gpu_stream::Ptr{Cvoid})::Cint
     inv = _claim_invocation(id)
