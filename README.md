@@ -28,7 +28,7 @@ Version 0.1, built on PaRSEC's Dynamic Task Discovery (DTD) interface.
 
 | | |
 |---|---|
-| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `5c9d02e`); one set of generated bindings per version, selected from the library that is loaded |
+| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `3bc02c28f`, the commit `PaRSEC_jll` 4.1.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
 | CPU tasks, shared memory | tested with 1–64 PaRSEC threads, Julia 1.10 and 1.12 |
 | CUDA GPU tasks (CUDA.jl ≥ 6.5) | tested on NVIDIA A100; one GPU by default, see [GPUs](#gpus) |
 | MPI | arrays local to each rank, and tiles distributed over ranks ([`TileCollection`](#mpi)); tested with MPICH 4 and Open MPI 5, 1–4 ranks |
@@ -135,8 +135,8 @@ end        # host arrays C[i, j] hold the result here
   GPU. `benchmark/compare/gpu_kernels.jl` shows calls without either.
 - **One GPU is used by default.** `PaRSEC.init(gpus = :all)` enables all of them, and is
   correct when every array is always used on the same device (independent chains of
-  tasks are distributed evenly). With arbitrary graphs PaRSEC 4.0.2411 can give a task
-  stale data, see [PaRSEC issues](#parsec-issues-this-package-knows-about).
+  tasks are distributed evenly). With arbitrary graphs PaRSEC (4.0.2411 and master) can give
+  a task stale data, see [PaRSEC issues](#parsec-issues-this-package-knows-about).
 
 ## MPI
 
@@ -215,7 +215,7 @@ Found while testing; reproducers are in [`docs/parsec-issues/`](docs/parsec-issu
 |---|---|---|---|
 | DTD lets a writer run before an earlier-inserted reader | yes (`min5.c`) | fixed | writers wait for earlier readers |
 | Crash in `parsec_taskpool_wait` when the last task finishes as the wait starts | yes (`min5.c`) | fixed (ICLDisco/parsec#830) | that function is not used |
-| `parsec_init` after `parsec_fini` crashes | yes (`reinit.c`) | yes; fix proposed in ICLDisco/parsec#867 | a second `init` is an error |
+| `parsec_init` after `parsec_fini` crashes | yes (`reinit.c`) | yes; fix proposed in QingleiCao/parsec#1 | a second `init` is an error |
 | With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | yes; reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878) | one GPU by default |
 | A DTD taskpool overflows at its 25th task class | yes | checked | classes are shared past 16 names, error at the limit |
 
