@@ -75,22 +75,35 @@ and `close(tp)`.
 ### Many cores
 
 On a node with several NUMA domains, where an array's memory lives matters once PaRSEC
-uses more than one socket's worth of cores:
+uses more than one socket's worth of cores. Linux places a page on the NUMA domain of the
+thread that first writes it, so tiles filled by Julia threads sit next to those threads,
+not next to the PaRSEC workers that use them.
 
-- **Write tiles first from PaRSEC tasks.** Linux places a page on the NUMA domain of the
-  thread that first writes it. A large `Array{T}(undef, ...)` is not written until it is
-  used, so create the tiles that way and initialize them in tasks: each tile then sits
-  next to a PaRSEC worker instead of next to the Julia thread that filled it.
-  `PaRSEC.copy_tiles(ctx, A)` and `PaRSEC.zeros_tiles(ctx, T, (nb, nb), nt, nt)` do this
-  (one task per tile), or spawn your own `fill!(OUT(t), x)` or `copyto!(OUT(t), IN(s))`
-  tasks. Only tiles above about 128 KB get pages of their own. Tiled Cholesky
-  (n = 16,384) on 64 cores of 2 × EPYC 7742 went from 926 to 1,135 GFlop/s with tiles of
-  512, and from 680 to 1,472 GFlop/s with tiles of 256 (one Julia thread in both runs),
-  where each task does less work per byte it reads.
-- **Start Julia with few threads** (`julia -t 1`) when PaRSEC gets all cores. PaRSEC runs
-  its own worker threads; Julia's threads compete with them for the same cores. On 128
-  cores, the two changes together took the same Cholesky from 837 to 1,170 GFlop/s
-  (DPLASMA: 1,252); either one alone made it slower.
+- **Write tiles first from PaRSEC tasks.** A large `Array{T}(undef, ...)` is not written
+  until it is used, so create the tiles that way and initialize them in tasks: each tile
+  then sits next to a PaRSEC worker. `PaRSEC.copy_tiles(ctx, A)` and
+  `PaRSEC.zeros_tiles(ctx, T, (nb, nb), nt, nt)` do this (one task per tile), or spawn
+  your own `fill!(OUT(t), x)` or `copyto!(OUT(t), IN(s))` tasks. Only tiles above about
+  128 KB get pages of their own.
+- **Julia's thread count matters little.** With tiles written by PaRSEC's workers,
+  Julia started with one thread or with 16 ran at about the same speed. Code that fills
+  tiles from Julia should use several Julia threads: with one, every tile it writes lands
+  on that thread's NUMA domain.
+
+Tiled Cholesky (n = 16,384, tiles of 512, MKL) on 2 × EPYC 7742 (8 NUMA domains), GFlop/s
+(`benchmark/compare/run_final4.sh`, medians of runs 2 and 3):
+
+| tiles written by | 64 cores | 128 cores |
+|---|---|---|
+| 16 Julia threads | 1,045 | 797 |
+| 1 Julia thread | 931 | 628 |
+| PaRSEC's workers, 16 Julia threads | 1,232 | 1,263 |
+| PaRSEC's workers, 1 Julia thread | 1,201 | 1,261 |
+| DPLASMA, for reference | 1,230 | 1,252 |
+
+The difference grows with smaller tiles, where each task does less work per byte it reads.
+On 64 cores with one Julia thread, tiles of 256 went from 667 to 1,481 GFlop/s when PaRSEC's
+workers wrote them, and tiles of 128 from 410 to 871 (DPLASMA's DTD version: 1,428 and 951).
 
 ## GPUs
 
@@ -119,7 +132,7 @@ end        # host arrays C[i, j] hold the result here
   thread makes its own copies. `PaRSEC.pin(ctx, arrays)` page-locks arrays for the life of
   the context, which makes the copies asynchronous: do it once, before the work, for arrays
   that are used in many taskpools. Registering memory holds up every GPU while it runs and
-  costs more with each GPU (on A100s, about 4 ms per 32 MB tile with one GPU, 16 ms with
+  costs more with each GPU (on A100s, 3.3 ms per 32 MB tile with one GPU, 14.5 ms with
   eight), so registering inside the task graph (`PaRSEC.init(pin = true)`, which page-locks
   each array on first GPU use for the life of its taskpool) is slower end to end than
   leaving memory pageable.

@@ -49,6 +49,18 @@ story += [P("<b>Contents</b>", body), toc, PageBreak()]
 
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "results_text.py")).read())
 
+# the report's key numbers, for texts written outside it (<output>.numbers.json)
+_num = lambda v: None if v != v else v
+json.dump({"K": {"|".join(map(str, k)): _num(v) for k, v in K.items()},
+           "pin": PIN, "jl": JL, "ins": {"|".join(map(str, k)): v for k, v in INS.items()}, "ins_c_share": _num(INS_C_SHARE),
+           "dist": {s: {r: _num(dg(s, r)) for r in DNODES} for s in ("PaRSEC.jl", "DPLASMA (PTG)", "DPLASMA (DTD)")},
+           "dist_eff": {s: _num(_eff(s)) for s in ("PaRSEC.jl", "DPLASMA (PTG)", "DPLASMA (DTD)")} if HAVE_DIST else {},
+           "dist_lat_us": _lat if HAVE_DIST else [], "dist_bw_GBs": _num(_ppv(32 << 20, "GB_per_s")),
+           "dist_ipoib_maxdiff": _num(_ipd) if HAVE_DIST else None,
+           "dist_res": _res if HAVE_DIST else [], "residual_max": _num(float(_chkv.max())) if len(_chkv) else None,
+           "tests": _TS, "reg_dplasma": REG, "gemm8": {"pjl": GM8, "dpl": GM8D}, "bins": {"pjl": BINS_PJL, "dpl": BINS_DPL}},
+          open(os.path.splitext(OUT)[0] + ".numbers.json", "w"), indent=1, default=str)
+
 doc = Doc(OUT, "PaRSEC.jl: design, profiling and performance")
 doc.multiBuild(story)
 print("wrote", OUT)

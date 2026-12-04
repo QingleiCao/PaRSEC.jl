@@ -10,20 +10,20 @@ plt.style.use(os.path.join(os.path.dirname(__file__), "report.mplstyle"))
 RES = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/parsec-jl-build/results")
 df = pd.read_csv(os.path.join(RES, "results.csv"))
 df["variant"] = df["variant"].fillna("")
-# CPU: the final version (sections final3cpu, final3finegrain) is "PaRSEC.jl", the campaign's
-# runs become "PaRSEC.jl before"
-_now = df[df.section.isin(["final3cpu", "final3finegrain"]) & (df.system == "PaRSEC.jl")]
-if len(_now):
-    _old = df.section.isin(["cpu", "finegrain"]) & (df.system == "PaRSEC.jl")
-    df.loc[_old, "system"] = "PaRSEC.jl before"
-    df = pd.concat([df, _now.assign(section=_now.section.str.replace("final3", "", regex=False))])
-# tiles first written by PaRSEC's workers, one Julia thread (final3numa: tiles of 512; final3fgnuma: small tiles)
-_numa = df[df.section.isin(["final3numa", "final3fgnuma"]) & (df.system == "PaRSEC.jl") & (df.variant == "numa+jt1")]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from series import assemble, LABEL, FIN
+# PaRSEC.jl: the final job only (sections FIN*); the campaign's sections keep DPLASMA and
+# Dagger.jl. CPU runs of the final job take the place of the campaign's sections cpu and finegrain.
+FULL = df                                   # every row, for the GPU series below
+_pj = df.system == "PaRSEC.jl"
+_now = df[df.section.isin([FIN + "cpu", FIN + "finegrain"]) & _pj]
+df = pd.concat([df[~_pj], _now.assign(section=_now.section.str.replace(FIN, "", regex=False))])
+# tiles first written by PaRSEC's workers, one Julia thread (FINnuma: tiles of 512; FINfgnuma: small tiles)
+_numa = FULL[FULL.section.isin([FIN + "numa", FIN + "fgnuma"]) & (FULL.system == "PaRSEC.jl") & (FULL.variant == "numa+jt1")]
 if len(_numa):
-    # small tiles only: on 64 cores with tiles of 512 one Julia thread is not the better setting (Table 11)
-    _n512 = _numa[(_numa.section == "final3numa") & (_numa.threads == 64)]
-    df = pd.concat([df, _numa[_numa.section == "final3fgnuma"].assign(section="finegrain", system="PaRSEC.jl, NUMA-aware tiles",
-                                                                      variant=""),
+    _n512 = _numa[(_numa.section == FIN + "numa") & (_numa.threads == 64)]
+    df = pd.concat([df, _numa[_numa.section == FIN + "fgnuma"].assign(section="finegrain", system="PaRSEC.jl, NUMA-aware tiles",
+                                                                       variant=""),
                     _n512.assign(section="finegrain", system="PaRSEC.jl, NUMA-aware tiles", variant="")])
 BLUE, ORANGE, GREEN, PURPLE, YELLOW, SKY, BLACK = ft.PALETTE
 STY = {  # one look per system, in every figure
@@ -31,7 +31,6 @@ STY = {  # one look per system, in every figure
     "DPLASMA (PTG)": dict(color=ORANGE, marker="s", ls="--", lw=1.2, zorder=4),
     "DPLASMA (DTD)": dict(color=GREEN,  marker="^", ls="-.", lw=1.2, zorder=3),
     "Dagger.jl":     dict(color=PURPLE, marker="D", ls=":",  lw=1.2, zorder=3),
-    "PaRSEC.jl before": dict(color="0.6", marker="o", ls=":", lw=1.0, zorder=2),
     "PaRSEC.jl, NUMA-aware tiles": dict(color=SKY, marker="o", ls="--", lw=1.4, zorder=6, mfc="white"),
 }
 ORDER = list(STY)
@@ -69,20 +68,17 @@ core["system"] = "DPLASMA (PTG), factorization"
 df = pd.concat([df[~((df.system == "DPLASMA (PTG)") & (df.device == "gpu"))],
                 df[(df.system == "DPLASMA (PTG)") & (df.device == "gpu")].assign(system="DPLASMA (PTG), whole lifetime"),
                 core])
-# PaRSEC.jl on GPUs: before the fixes, and after them with pageable or pinned host memory (series.py)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from series import assemble, LABEL
+# PaRSEC.jl on GPUs, final job: pageable or pinned host memory (series.py)
 _cfg = {"gpu": ("gpu1", [dict(n=n, gpus=1, kernel="potrf") for n in (20480, 40960, 61440)]),
         "multigpu": ("mg", [dict(n=n, gpus=g, kernel="potrf") for g in (1, 2, 4, 8) for n in (61440, 92160)]),
         "gemm": ("gemm", [dict(n=32768, gpus=g, kernel="gemm") for g in (1, 2, 4, 8)])}
-df = pd.concat([df] + [assemble(df, s, kind, cfgs).assign(section=sec)
-                       for s in ("before", "pageable", "pinned") for sec, (kind, cfgs) in _cfg.items()])
+df = pd.concat([df] + [assemble(FULL, s, kind, cfgs).assign(section=sec)
+                       for s in ("pageable", "pinned") for sec, (kind, cfgs) in _cfg.items()])
 STY["DPLASMA (PTG), factorization"] = dict(color=ORANGE, marker="s", ls="--", lw=1.2, zorder=4)
 STY["DPLASMA (PTG), whole lifetime"] = dict(color="#F0B48A", marker="s", ls=":", lw=1.0, zorder=3, mfc="white")
 STY[LABEL["pinned"]] = dict(color=BLUE, marker="o", ls="-", lw=1.8, zorder=6)
 STY[LABEL["pageable"]] = dict(color=SKY, marker="o", ls="-", lw=1.4, zorder=5, mfc="white")
-STY[LABEL["before"]] = dict(color="0.6", marker="o", ls=":", lw=1.0, zorder=2)
-GPU_ORDER = [LABEL["pinned"], LABEL["pageable"], LABEL["before"], "DPLASMA (PTG), factorization",
+GPU_ORDER = [LABEL["pinned"], LABEL["pageable"], "DPLASMA (PTG), factorization",
              "DPLASMA (PTG), whole lifetime", "Dagger.jl"]
 
 made = []
@@ -192,60 +188,8 @@ if len(mg) or len(gm):
     ft.panel_labels(axes, style="nature", x=-0.16)
     ft.save(fig, "fig_multigpu"); plt.close(fig); made.append("fig_multigpu")
 
-print("made:", made)
-
-# ─── What each fix contributed (1 GPU n = 40,960; 8 GPUs n = 61,440) ─────────
-# Each step adds one change to the previous one. Rows without data are left out.
-raw = pd.read_csv(os.path.join(RES, "results.csv")); raw["variant"] = raw["variant"].fillna("")
-def step(section, variant, gpus, n, kernel="potrf"):
-    d = warm(raw[(raw.section == section) & (raw.system == "PaRSEC.jl") & (raw.variant == variant) &
-                 (raw.gpus == gpus) & (raw.n == n) & (raw.kernel == kernel)])
-    return d.gflops.median() / 1e3 if len(d) else float("nan")
-def dpl(section, gpus, n, core):
-    d = warm(raw[(raw.section == section) & (raw.system == "DPLASMA (PTG)") & (raw.gpus == gpus) & (raw.n == n) & (raw.kernel == "potrf")])
-    if not len(d): return float("nan")
-    s = d.seconds_core.astype(float) if core else d.seconds
-    return (n ** 3 / 3 / s / 1e12).median()
-STEPS = [
-    ("campaign: BLAS scalars kept on the GPU, tiles page-locked on first use",
-     ("profile", "", 1, 40960), ("multigpu", "", 8, 61440)),
-    ("+ CUDA.jl's host scalars", ("profile", "hostscalars", 1, 40960), ("mgprof", "hostscalars", 8, 61440)),
-    ("+ lean kernels (no scalar copies, potrf does not wait)", ("fixgpu", "lean", 1, 40960), ("fixmgpu", "lean", 8, 61440)),
-    ("+ DPLASMA's tile-to-GPU placement", None, ("fixe2e", "place+lean", 8, 61440)),
-    ("+ host memory left pageable (new default)", ("fixe2e", "nopin+lean", 1, 40960), ("fixe2e", "place+nopin+lean", 8, 61440)),
-    ("+ DPLASMA's task priorities", ("fixprio", "prio+nopin+lean", 1, 40960), ("fixprio", "place+prio+nopin+lean", 8, 61440)),
-    ("+ cuBLAS/cuSOLVER handles kept per PaRSEC stream", ("finalchol", "prio+nopin+lean", 1, 40960),
-     ("finalchol", "place+prio+nopin+lean", 8, 61440)),
-    ("+ each tile written back after its last write", ("final2chol", "prio+wb+nopin+lean", 1, 40960),
-     ("final2chol", "place+prio+wb+nopin+lean", 8, 61440)),
-    ("same, matrix page-locked with PaRSEC.pin before the run", ("final2chol", "prepin+prio+wb+lean", 1, 40960),
-     ("final2chol", "place+prepin+prio+wb+lean", 8, 61440)),
-]
-vals = [(name, step(*a) if a else float("nan"), step(*b) if b else float("nan")) for name, a, b in STEPS]
-if any(v[2] == v[2] for v in vals):
-    fig, axes = plt.subplots(1, 2, figsize=(6.5, 2.9), sharey=True, gridspec_kw=dict(wspace=0.08))
-    refs = [(dpl("gpu", 1, 40960, True), dpl("gpu", 1, 40960, False)), (dpl("multigpu", 8, 61440, True), dpl("multigpu", 8, 61440, False))]
-    y = np.arange(len(vals))[::-1]
-    for p, (ax, title, (fact, life)) in enumerate(zip(axes, ("one A100, n = 40,960", "eight A100s, n = 61,440"), refs)):
-        xs = [v[1 + p] for v in vals]
-        cols = [BLUE if "page-locked with" in v[0] else (SKY if i > 0 else "0.6") for i, v in enumerate(vals)]
-        ax.barh(y, [x if x == x else 0 for x in xs], color=cols, height=0.62)
-        xmax = max([x for x in xs if x == x] + [fact]) * 1.18
-        for yi, x in zip(y, xs):
-            ax.text((x if x == x else 0) + xmax * 0.01, yi, f"{x:.1f}" if x == x else "n/a", va="center", fontsize=6.5,
-                    color="0.15" if x == x else "0.55")
-        ax.axvline(fact, color=ORANGE, lw=1.1, ls="--"); ax.axvline(life, color=ORANGE, lw=0.9, ls=":")
-        ax.text(fact, len(vals) - 0.35, " DPLASMA\n factorization", color=ORANGE, fontsize=5.8, va="bottom", ha="center")
-        ax.text(life, len(vals) - 0.35, " DPLASMA\n whole run", color=ORANGE, fontsize=5.8, va="bottom", ha="center")
-        ax.set_xlim(0, xmax); ax.set_title(title, fontsize=7.5, pad=16); ax.set_xlabel("TFlop/s (Cholesky, tiles of 2,048)")
-        ax.grid(axis="y", visible=False)
-    axes[0].set_yticks(y); axes[0].set_yticklabels([v[0] for v in vals], fontsize=6.5)
-    ft.panel_labels(axes, style="nature", x=-0.02, y=1.1)
-    ft.save(fig, "fig_fix_steps"); plt.close(fig); made.append("fig_fix_steps")
-    print("steps:", [(v[0][:30], round(v[1], 1), round(v[2], 1)) for v in vals])
-
 # ─── several nodes (MPI, one rank per node) ──────────────────────────────────
-dist = df[(df.section == "dist_scaling") & (df.kernel == "potrf")] if "ranks" in df else df.iloc[:0]
+dist = FULL[(FULL.section == FIN + "dist_scaling") & (FULL.kernel == "potrf")] if "ranks" in FULL else FULL.iloc[:0]
 if len(dist):
     dist = dist[(dist.rep > 1) | (dist.groupby(["system", "ranks"])["rep"].transform("max") == 1)]
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.5, 2.5), gridspec_kw=dict(wspace=0.3))
@@ -266,3 +210,5 @@ if len(dist):
     a1.legend(loc="upper left", fontsize=6.5)
     ft.panel_labels([a1, a2], style="nature", x=-0.16, y=1.02)
     ft.save(fig, "fig_dist"); plt.close(fig); made.append("fig_dist")
+
+print("made:", made)

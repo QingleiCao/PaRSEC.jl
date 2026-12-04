@@ -1,18 +1,18 @@
 """Profiling figures: GPU timelines and activity breakdown (from nsys_extract.py output) and
-the CPU task profile of PaRSEC.jl (PROFILE lines of results/profile.log)."""
+the CPU task profile of PaRSEC.jl (PROFILE lines of results/<FIN>cpuprof.log), all from the
+final job (series.FIN) for PaRSEC.jl and from the campaign for DPLASMA and Dagger.jl."""
 import os, sys, re, json
 import numpy as np, pandas as pd
 import matplotlib.pyplot as plt
 import figtools as ft
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from series import latest
+from series import latest, FIN
 plt.style.use(os.path.join(os.path.dirname(__file__), "report.mplstyle"))
 BLUE, ORANGE, GREEN, PURPLE, YELLOW, SKY, BLACK = ft.PALETTE
 NSYS = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/parsec-jl-build/results/nsys")
 RES = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/parsec-jl-build/results")
-TRACES = [("PaRSEC.jl before the fixes", "pjl_gpu1"),
-          ("PaRSEC.jl after the fixes, pageable memory (default)", latest("gpu1_nopin")),
-          ("PaRSEC.jl after the fixes, matrix pinned with PaRSEC.pin beforehand", latest("gpu1_prepin")),
+TRACES = [("PaRSEC.jl, pageable memory (default)", latest("gpu1_nopin")),
+          ("PaRSEC.jl, matrix pinned with PaRSEC.pin beforehand", latest("gpu1_prepin")),
           ("DPLASMA (PTG)", "dpl_gpu1"), ("Dagger.jl", "dag_gpu1")]
 LANES = [("kernel", "GPU: kernels", BLUE), ("H2D", "GPU: host → GPU", ORANGE), ("D2H", "GPU: GPU → host", GREEN),
          ("pin", "host: page-locking", YELLOW), ("sync", "host: waits for GPU", BLACK)]
@@ -84,9 +84,8 @@ if traces:
     ft.save(fig, "fig_gpu_activity"); plt.close(fig); made.append("fig_gpu_activity")
 
 # ─── eight GPUs: one lane per GPU ────────────────────────────────────────────
-MG_TRACES = [("PaRSEC.jl before the fixes (each tile page-locked on first use, no placement)", "pjl_gpu8"),
-             ("PaRSEC.jl after the fixes, pageable memory (default)", latest("gpu8_nopin")),
-             ("PaRSEC.jl after the fixes, matrix pinned with PaRSEC.pin beforehand", latest("gpu8_prepin")),
+MG_TRACES = [("PaRSEC.jl, pageable memory (default)", latest("gpu8_nopin")),
+             ("PaRSEC.jl, matrix pinned with PaRSEC.pin beforehand", latest("gpu8_prepin")),
              ("DPLASMA (PTG), whole lifetime: page-locking the matrix, then the factorization", "dpl_gpu8")]
 mg = [(label, *load(stem)) for label, stem in MG_TRACES]
 mg = [t for t in mg if t[1] is not None]
@@ -111,7 +110,7 @@ if mg:
     ft.save(fig, "fig_gpu8_timeline"); plt.close(fig); made.append("fig_gpu8_timeline")
 
 # ─── CPU task profile ────────────────────────────────────────────────────────
-pl = os.path.join(RES, "profile.log")
+pl = os.path.join(RES, FIN + "cpuprof.log")
 if os.path.exists(pl):
     rows, wall = [], None
     for line in open(pl):

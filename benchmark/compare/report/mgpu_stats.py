@@ -1,9 +1,10 @@
 """Per-GPU view of an Nsight Systems trace (sqlite export) of a multi-GPU run: how busy each
 GPU is, what it copies and from where, which host threads launch its work, and what the
-host threads wait on. Uses only the standard library (run with the system python3).
+host threads wait on. Writes <stem>.mgpu.json next to each trace (per GPU: kernel time, data
+moved by kind and number of tile copies). Uses only the standard library (system python3).
 
     python3 mgpu_stats.py trace.sqlite [more.sqlite ...]"""
-import sqlite3, sys, collections
+import sqlite3, sys, collections, json
 
 def merge(iv):
     out = []
@@ -29,6 +30,7 @@ for path in sys.argv[1:]:
     print(f"== {path}: GPU window {W:.2f} s (first tile copy or kernel to last GPU operation)")
     tid_of = {c: tid for _, _, tid, c, _ in api}
     devs = sorted({k[2] for k in kern})
+    js = {"window_s": W, "gpus": []}
     print(f"{'GPU':>3} {'kernels':>7} {'busy s':>7} {'busy %':>6} {'H2D GB':>7} {'D2H GB':>7} {'P2P/D2D GB':>10} "
           f"{'copy-only s':>11} {'launch thr':>10}")
     for d in devs:
@@ -39,8 +41,13 @@ for path in sys.argv[1:]:
             if dd == d: gb[KIND.get(k, "other")] += b / 1e9
         launchers = {tid_of.get(c) for _, _, dd, c in kern if dd == d}
         kb = busy(K)
+        ntile = collections.Counter(KIND.get(k, "other") for s, e, dd, k, b, _ in mem if dd == d and b >= 1 << 20)
+        js["gpus"].append({"gpu": d, "kernels": len(K), "busy_s": kb / 1e9, "copy_only_s": (busy(K + C) - kb) / 1e9,
+                           "H2D_GB": gb["H2D"], "D2H_GB": gb["D2H"], "P2P_GB": gb["P2P"] + gb["D2D"],
+                           "H2D_n": ntile["H2D"], "D2H_n": ntile["D2H"], "P2P_n": ntile["P2P"] + ntile["D2D"]})
         print(f"{d:>3} {len(K):>7} {kb / 1e9:>7.2f} {100 * kb / (t1 - t0):>6.0f} {gb['H2D']:>7.1f} {gb['D2H']:>7.1f} "
               f"{gb['P2P'] + gb['D2D']:>10.1f} {(busy(K + C) - kb) / 1e9:>11.2f} {len(launchers):>10}")
+    json.dump(js, open(path[:-len(".sqlite")] + ".mgpu.json", "w"), indent=1)
     # host side: time per CUDA call, summed over threads, inside the window
     tot = collections.defaultdict(lambda: [0, 0.0, set()])
     for s, e, tid, c, name in api:

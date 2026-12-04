@@ -10,7 +10,7 @@ def design_section():
         "<font face='Courier'>OUT</font>, <font face='Courier'>INOUT</font>); PaRSEC's Dynamic Task "
         "Discovery (DTD) interface derives the dependencies from those declarations, runs independent "
         "tasks in parallel on its worker threads, moves data to GPUs and between MPI ranks, and returns "
-        "results to the arrays. The package is about 2,000 lines of Julia on top of 6,800–7,700 lines of "
+        "results to the arrays. The package is about 2,200 lines of Julia on top of 6,800–7,700 lines of "
         "generated C bindings."))
     s.append(figure("fig_architecture.png",
         "<b>Figure 1.</b> Layers of PaRSEC.jl. User code talks only to the high-level layer (blue). The CUDA "
@@ -36,7 +36,7 @@ def design_section():
          "a wrapper object per tracked argument per task"],
         ["The C task carries only an 8-byte id; the closure stays in a Julia table",
          "arbitrary Julia functions and arguments, no serialization; one generated C hook per number of tracked arguments",
-         "a table lookup under a spin lock per task"],
+         "one slot of a lock-free ring per task: a compare-and-swap to insert, an atomic store when it runs"],
         ["One task class per (name, access modes, device)",
          "PaRSEC fixes the access mode of each flow per class and uses it for GPU transfers",
          "DTD allows 23 classes per taskpool; later names share classes"],
@@ -50,6 +50,9 @@ def design_section():
         ["GPU: one CUDA.jl stream paired with each PaRSEC stream, ordered by two events reused by every task",
          "CUDA.jl does not let its arrays run on streams it does not own; pairing keeps PaRSEC's concurrency",
          "an event record and wait on each side of a GPU task"],
+        ["GPU: CUDA.jl's task-local state (context, stream, cuBLAS and cuSOLVER handles) kept per PaRSEC stream",
+         "with state per worker thread, every (worker, GPU) pair would create its own library handles during the run",
+         "one set of handles per PaRSEC stream, made on first use"],
         ["GPU: host memory stays pageable unless the program calls <font face='Courier'>PaRSEC.pin</font>",
          "registering memory stalls every GPU and costs more per GPU (section 5.3); each GPU's thread makes its "
          "own pageable copies",
@@ -60,6 +63,16 @@ def design_section():
          "PaRSEC's default places a task where its data is, or on the least loaded GPU, and runs ready tasks in "
          "insertion order",
          "two calls in the application; DPLASMA's map and priorities are a few lines"],
+        ["GPU: <font face='Courier'>INOUT(x; writeback = true)</font> copies a result back to the host right after "
+         "the task",
+         "otherwise all copies back start when the taskpool waits, as one burst; DPLASMA writes each tile back after "
+         "its last write",
+         "the application marks the last write of each array"],
+        ["<font face='Courier'>PaRSEC.copy_tiles</font>, <font face='Courier'>zeros_tiles</font>: arrays first "
+         "written by PaRSEC's workers, one task each",
+         "Linux places a page on the NUMA domain of the thread that first writes it; tiles written by Julia sit on "
+         "few domains (section 5.1)",
+         "one extra taskpool; only arrays above about 128 KB benefit"],
         ["Bindings generated per PaRSEC version, MPI types from MPI.jl",
          "struct layouts change between PaRSEC releases; MPI handles differ between MPI ABIs",
          "one 7k-line file per supported PaRSEC minor version"],

@@ -3,6 +3,7 @@
 # DPLASMA PTG and DTD with the same MPI (MPICH_jll). Run inside an allocation of the nodes,
 # not under srun: mpiexec starts the ranks itself (through Slurm).
 #   run_dist.sh <section>...   sections: pingpong check scaling
+# Logs go to $OUT/<PREFIX>_<section>.log (PREFIX=dist by default).
 set -u
 B=$(cd $(dirname $0) && pwd)
 W=${W:-$HOME/parsec-jl-build}
@@ -27,7 +28,7 @@ dpl() { local r=$1 bin=$2; shift 2
             | grep "TIME(s)\|CORRECT\|INCORRECT\|rror" | sed "s/^/DPLASMA bin=$bin ranks=$r args=[$*] /" || echo "FAILED system=DPLASMA bin=$bin ranks=$r"; }
 julia -t 1 --project=$W/testenv-fix -e 'using PaRSEC, MPI' > /dev/null 2>&1     # compile on the shared depot once
 for section in "$@"; do
-  log=$OUT/dist_$section.log
+  log=$OUT/${PREFIX:-dist}_$section.log
   echo "# $(date -Is) $(hostname) nodes=$SLURM_JOB_NODELIST section=$section $(git -C $B rev-parse --short HEAD)+$(git -C $B status --short ../../src | wc -l)" >> $log
   case $section in
   pingpong)

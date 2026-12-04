@@ -122,14 +122,18 @@ PaRSEC.init(nthreads = threads, gpus = gpu ? ngpu : 0, mca = Tuple(mca)) do ctx
         for r in 1:reps
             L = copy_tiles(A)
             GC.gc()
-            pins = prepin(ctx, lower(L))
+            tpin = @elapsed pins = prepin(ctx, lower(L))
             PaRSEC.reset_profile!(); PaRSEC.profile!(get(ENV, "BENCH_PROFILE", "0") == "1")
             prof = gpu && get(ENV, "BENCH_NSYS", "0") == "1" && r == reps
             prof && CUDA.Profile.start()
             t = @elapsed PaRSEC.taskpool(tp -> cholesky!(tp, L), ctx)
             prof && CUDA.Profile.stop()
             PaRSEC.profile!(false)
-            unpin(ctx, pins)
+            tunpin = @elapsed unpin(ctx, pins)
+            # time spent page-locking and unlocking the tiles, outside the timer
+            PREPIN && println("PIN system=PaRSEC.jl kernel=potrf gpus=$ngpu n=$n nb=$nb rep=$r tiles=$(length(pins)) ",
+                              "GB=$(round(sum(sizeof, pins) / 1e9, digits = 3)) pin_s=$(round(tpin, digits = 4)) ",
+                              "unpin_s=$(round(tunpin, digits = 4))")
             res = (docheck && r == 1) ? check_cholesky(A, L) : NaN
             report(system = "PaRSEC.jl", kernel = kernel, device = mode, threads = threads, gpus = ngpu,
                    n = n, nb = nb, seconds = t, check = res, extra = "rep=$r blas=$blas" * variant)

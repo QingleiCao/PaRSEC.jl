@@ -17,10 +17,12 @@ def setup_section(dist=False):
                                 "the same libmkl_rt through libblastrampoline)"],
         ["GPU libraries", "CUDA 12.6.2: cuBLAS 12.6.3, cuSOLVER 11.7.1 for all systems (CUDA.jl is set to the local toolkit)"],
         ["PaRSEC", "master at 5c9d02e (2026-12-01), RelWithDebInfo; used by PaRSEC.jl and both DPLASMA variants. "
-                   "Multi-GPU PaRSEC.jl runs use the same commit plus the candidate fix of section 6"],
+                   "PaRSEC.jl's runs on this node use the same commit plus the fix for ICLDisco/parsec#878 "
+                   "(QingleiCao/parsec#36), which matters only on several GPUs"],
         ["DPLASMA", "master at 5b2137e (2026-11-12), Release, double precision, CUDA for sm_80"],
-        ["Julia", "1.12.7; PaRSEC.jl (this work), CUDA.jl 6.5.1; Dagger.jl 0.18.17, DaggerGPU.jl 0.2.1, CUDA.jl 5.11.3"],
-        ["MPI", "MPICH 5.0.3 (MPICH_jll), single process"],
+        ["Julia", "1.12.7; PaRSEC.jl at commit 240d655 (this work), CUDA.jl 6.5.1; Dagger.jl 0.18.17, DaggerGPU.jl 0.2.1, "
+                  "CUDA.jl 5.11.3"],
+        ["MPI", "MPICH 5.0.3 (MPICH_jll); one process on this node, one per node in section 4.5"],
     ]
     s.append(table(rows, widths=[1.45 * inch, 5.05 * inch], header=False,
                    caption="<b>Table 3.</b> Hardware and software."))
@@ -45,9 +47,15 @@ def setup_section(dist=False):
         "1 thread). Figures and tables give the median of runs 2 and 3, with error bars from the fastest to the "
         "slowest run; the first run is dropped because it can pay one-time costs (memory pools, compilation of "
         "rarely used paths).",
-        "GPU kernels: the Julia systems call cuBLAS and cuSOLVER. In the campaign they used CUDA.jl's wrappers "
-        "with the BLAS scalars α and β kept in GPU memory; after the fixes they call cuBLAS in host pointer mode "
-        "and cuSOLVER's potrf without reading its status back (\"lean\" kernels, section 6).",
+        "GPU kernels: the Julia systems call cuBLAS and cuSOLVER. PaRSEC.jl's benchmark calls cuBLAS in host "
+        "pointer mode and cuSOLVER's potrf without reading its status back (\"lean\" kernels): CUDA.jl's wrappers "
+        "copy α and β to the GPU on every call and make potrf wait for its status, which stalls the thread that "
+        "drives the GPU. Dagger.jl's runs use CUDA.jl's wrappers with α and β kept in GPU memory.",
+        "GPU task placement and order: PaRSEC.jl's benchmark gives DPLASMA's 2D-cyclic tile-to-GPU map through "
+        "<font face='Courier'>PaRSEC.prefer_gpu!</font>, DPLASMA's Cholesky priorities through "
+        "<font face='Courier'>@spawn priority = …</font>, and writes each tile back after its last write "
+        "(<font face='Courier'>INOUT(x; writeback = true)</font>); its GEMM starts each GPU's updates at a different "
+        "step (section 5.3).",
         "PaRSEC.jl and Dagger.jl time the whole task graph: from the first insertion until all tasks are done and "
         "the results are in the host arrays. DPLASMA (PTG) is reported with its <i>factorization</i> time "
         "(taskpool progress, which includes all host–GPU transfers) and, where it differs, with its whole lifetime "
@@ -64,17 +72,18 @@ def setup_section(dist=False):
     return s
 
 def reproduce_section():
-    s = [P("10  Reproducing", h1)]
+    s = [P("9  Reproducing", h1)]
     s.append(P("Everything is in <font face='Courier'>benchmark/compare/</font> of the repository:"))
     s.append(KeepTogether(Paragraph(
-        "parsecjl.jl, dagger.jl, common.jl, gpu_kernels.jl&nbsp;&nbsp;# drivers (one per system)<br/>"
-        "run_campaign.sh cpu finegrain gpu multigpu gemm profile&nbsp;&nbsp;# the measurements<br/>"
-        "run_followup.sh cpufix mgprof numa prepin&nbsp;&nbsp;# reruns and experiments<br/>"
-        "run_fix.sh … run_final3.sh, run_gemm*.sh&nbsp;&nbsp;# the fixes, step by step (branch gpu-gap-fixes)<br/>"
-        "insert_profile.jl, run_insert*.sh, run_window.sh, run_fgnuma.sh&nbsp;&nbsp;# small tasks<br/>"
+        "parsecjl.jl, parsecjl_numa.jl, dagger.jl, common.jl, gpu_kernels.jl&nbsp;&nbsp;# drivers<br/>"
+        "insert_profile.jl, insert_jlprof.jl&nbsp;&nbsp;# cost per task<br/>"
+        "dist_cholesky.jl, mpi_pingpong.jl&nbsp;&nbsp;# several nodes<br/>"
+        "run_campaign.sh cpu finegrain gpu multigpu gemm profile&nbsp;&nbsp;# DPLASMA and Dagger.jl<br/>"
+        "run_final4.sh&nbsp;&nbsp;# PaRSEC.jl: tests, every measurement and trace of this report<br/>"
+        "PREFIX=final4dist run_dist.sh pingpong check scaling&nbsp;&nbsp;# several nodes, all three systems<br/>"
         "parse_results.py → results/results.csv<br/>"
-        "report/: diagrams.py, figures.py, profile_figs.py, nsys_extract.py, gpu_bins.py, reg_costs.py, series.py, "
-        "build_report.py", code)))
-    s.append(P("The campaign expects a local PaRSEC and DPLASMA build (PaRSEC_jll is not registered yet) and runs "
-               "under Slurm on one exclusive node; the paths at the top of run_campaign.sh select them."))
+        "report/: nsys_extract.py, gpu_bins.py, mgpu_stats.py, reg_costs.py (traces); diagrams.py, figures.py, "
+        "profile_figs.py, build_report.py", code)))
+    s.append(P("The scripts expect a local PaRSEC and DPLASMA build (PaRSEC_jll is not registered yet) and run "
+               "under Slurm on exclusive nodes; the paths at the top of each script select them."))
     return s
