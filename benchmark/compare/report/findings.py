@@ -374,8 +374,9 @@ CORRECT_TEXT = (
        if _TS["n"] else "") +
     "With several GPUs, PaRSEC master can give a task a stale copy of a tile that another GPU wrote "
     "(ICLDisco/parsec#878, fix drafted in QingleiCao/parsec#36). Without the fix, on master at 3bc02c28f, 6 of the "
-    "55 GPU tests fail on eight GPUs, all in the test set that runs random task graphs across the GPUs. All "
-    "multi-GPU runs here use PaRSEC master with that fix; PaRSEC.jl uses one GPU by default.")
+    "55 GPU tests fail on eight GPUs, all in the test set that runs random task graphs across the GPUs. "
+    "PaRSEC.jl's multi-GPU runs here use PaRSEC master with that fix; DPLASMA's use the same master without it. "
+    "PaRSEC.jl uses one GPU by default.")
 SUMMARY_POINTS.append(
     "<b>Correct everywhere.</b> Every PaRSEC.jl configuration passed a residual check"
     + (f" (≤ {_sci(_chkv.max())})" if len(_chkv) else "") + ", on CPUs, on 1 to 8 GPUs"
@@ -422,5 +423,6 @@ NEXT_STEPS = [
     "PaRSEC.jl can use several GPUs by default. jpsamaroo/Yggdrasil#2 moves the PaRSEC_jll recipe of "
     "Yggdrasil#13642 to PaRSEC master at 3bc02c28f, packaged as 4.1.0: it builds for all 80 platforms other than "
     "macOS, and PaRSEC.jl's test suite passes with it on x86_64 Linux, on CPUs and on one GPU. It still has to be "
-    "merged and the package registered before PaRSEC.jl can be installed from the registry.",
+    "merged and the package registered before PaRSEC.jl can be installed from the registry, and the recipe will "
+    "move to the next PaRSEC release once there is one.",
 ]
