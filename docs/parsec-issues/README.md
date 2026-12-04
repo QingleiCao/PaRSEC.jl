@@ -3,15 +3,20 @@
 Tested against PaRSEC v4.0.2411 (`cdb2e7f`) and `master` (`5c9d02e`, 2026-12-01), MPICH 4,
 x86_64 Linux. Re-checked on `master` at `3bc02c28f` (2026-12-03, the commit `PaRSEC_jll` 4.1.0
 is built from): `min5` gives 0 wrong in 20,000 trials with 2 threads and in 3 × 30,000 with 8,
-`reinit2 dtd` still crashes, and `parsec_hwloc.h` is installed; `min4gpu` was not re-run.
+`reinit2 dtd` still crashes, `parsec_hwloc.h` is installed, and `./min4gpu 400` on 2 A100s
+still gives 473, 482 and 489 wrong observations in three runs (2026-12-04).
 
 Build a reproducer against any PaRSEC install:
 
 ```
 gcc -O2 -g min5.c    -o min5    $(pkg-config --cflags --libs parsec) -lmpi -lm
 gcc -O2 -g reinit2.c -o reinit2 $(pkg-config --cflags --libs parsec) -lmpi
-gcc -O2 -g min4gpu.c -o min4gpu $(pkg-config --cflags --libs parsec) -lmpi -lcudart
+gcc -O2 -g min4gpu.c -o min4gpu $(pkg-config --cflags --libs parsec | sed 's/-lCUDA::cudart_static_deps//') -lmpi -lcudart
 ```
+
+The `sed` is for PaRSEC's own pkg-config file: a CUDA build lists the CMake target
+`CUDA::cudart_static_deps` among its libraries (4.0.2411 and master, with CMake 3.30 here),
+and the linker cannot find a library of that name.
 
 | File | What it shows | v4.0.2411 | master | Upstream |
 |---|---|---|---|---|
