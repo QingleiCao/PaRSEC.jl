@@ -373,8 +373,9 @@ CORRECT_TEXT = (
        f"{_TS['n']} test sets{', none failed' if _TS['bad'] == 0 and _TS['pass'] == _TS['total'] else ''}. "
        if _TS["n"] else "") +
     "With several GPUs, PaRSEC master can give a task a stale copy of a tile that another GPU wrote "
-    "(ICLDisco/parsec#878, fix drafted in QingleiCao/parsec#36). All multi-GPU runs here use PaRSEC master with "
-    "that fix; PaRSEC.jl uses one GPU by default.")
+    "(ICLDisco/parsec#878, fix drafted in QingleiCao/parsec#36). Without the fix, on master at 3bc02c28f, 6 of the "
+    "55 GPU tests fail on eight GPUs, all in the test set that runs random task graphs across the GPUs. All "
+    "multi-GPU runs here use PaRSEC master with that fix; PaRSEC.jl uses one GPU by default.")
 SUMMARY_POINTS.append(
     "<b>Correct everywhere.</b> Every PaRSEC.jl configuration passed a residual check"
     + (f" (≤ {_sci(_chkv.max())})" if len(_chkv) else "") + ", on CPUs, on 1 to 8 GPUs"
@@ -411,12 +412,15 @@ NEXT_STEPS = [
     "which DTD pays too. Inserting from several threads, which PaRSEC DTD does not allow in one taskpool, would "
     "be the next step for graphs of millions of small tasks.",
     "<b>Fast networks.</b> MPI goes over TCP in section 4.5 because the libfabric inside MPICH_jll has no "
-    "InfiniBand transport. Using the system's MPI (through MPIPreferences) needs a PaRSEC_jll built against "
-    "MPItrampoline or that MPI; the distributed runs should then be repeated at larger scale.",
+    "InfiniBand transport. PaRSEC_jll has builds for the MPICH, Open MPI and standard MPI ABIs, and MPIPreferences "
+    "selects the one that matches the system's MPI; this was not tried here. MPItrampoline cannot be used, because "
+    "PaRSEC needs MPI constants at compile time. The distributed runs should then be repeated at larger scale.",
     "<b>Distributed GPUs.</b> Tiles of a <font face='Courier'>TileCollection</font> cannot be used by GPU "
     "tasks yet; this, and runs on a multi-node system with NVIDIA GPUs, is the main missing piece for "
     "distributed GPU work.",
     "<b>Upstream.</b> The multi-GPU fix (QingleiCao/parsec#36, for ICLDisco/parsec#878) has to reach PaRSEC before "
-    "PaRSEC.jl can use several GPUs by default, and the PaRSEC_jll recipe (Yggdrasil#13642) has to move to a "
-    "PaRSEC with the fixes PaRSEC.jl needs and be merged before the package can be installed from the registry.",
+    "PaRSEC.jl can use several GPUs by default. jpsamaroo/Yggdrasil#2 moves the PaRSEC_jll recipe of "
+    "Yggdrasil#13642 to PaRSEC master at 3bc02c28f, packaged as 4.1.0: it builds for all 80 platforms other than "
+    "macOS, and PaRSEC.jl's test suite passes with it on x86_64 Linux, on CPUs and on one GPU. It still has to be "
+    "merged and the package registered before PaRSEC.jl can be installed from the registry.",
 ]
