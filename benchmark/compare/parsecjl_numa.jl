@@ -1,7 +1,7 @@
 # PaRSEC.jl side of the comparison, variant for the NUMA experiment: with BENCH_NUMA=1 the
 # tiles of each repetition are written by PaRSEC tasks (first touch by the pinned worker
 # threads, as DPLASMA initialises its matrix) instead of by Julia threads.
-#   julia parsecjl.jl <cpu|gpu> <potrf|gemm> <n> <nb> <threads> <gpus> <reps> [check=1]
+#   julia parsecjl_numa.jl <cpu|gpu> <potrf|gemm> <n> <nb> <threads> <gpus> <reps> [check=1]
 include("common.jl")
 using PaRSEC
 mode, kernel = ARGS[1], ARGS[2]

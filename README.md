@@ -91,7 +91,8 @@ not next to the PaRSEC workers that use them.
   on that thread's NUMA domain.
 
 Tiled Cholesky (n = 16,384, tiles of 512, MKL) on 2 × EPYC 7742 (8 NUMA domains), GFlop/s
-(`benchmark/compare/run_final4.sh`, medians of runs 2 and 3):
+(`benchmark/compare/parsecjl_numa.jl`, `BENCH_NUMA=1` for PaRSEC's workers, medians of runs 2
+and 3):
 
 | tiles written by | 64 cores | 128 cores |
 |---|---|---|
@@ -250,10 +251,16 @@ turns that into a failure. `PARSEC_TEST_GPUS=all` runs the GPU tests on all devi
 `benchmark/` holds scripts for tiled Cholesky with the profiler (`cholesky_cpu.jl`), the
 cost of an empty task against the same task inserted from C (`overhead.jl`,
 `dtd_overhead.c`), GEMM chains on 1–8 GPUs (`gemm_gpu.jl`) and a tile chain across ranks
-(`dist_chain.jl`). `benchmark/compare/` compares PaRSEC.jl with DPLASMA and Dagger.jl on
-tiled Cholesky and GEMM on CPUs and 1–8 GPUs (`parsecjl.jl`, `dagger.jl` and the `run_*.sh`
-drivers), and runs Cholesky over MPI ranks with a `TileCollection` (`dist_cholesky.jl`,
-`run_dist.sh`); on three 16-core nodes it ran at the speed of DPLASMA's own Cholesky.
+(`dist_chain.jl`). `benchmark/compare/` holds the PaRSEC.jl and Dagger.jl sides of a
+comparison with DPLASMA on tiled Cholesky and GEMM on CPUs and 1–8 GPUs (`parsecjl.jl`,
+`parsecjl_numa.jl`, `dagger.jl`, sharing the tiles, kernels and check in `common.jl` and
+`gpu_kernels.jl`), and Cholesky over MPI ranks with a `TileCollection` (`dist_cholesky.jl`);
+on three 16-core nodes it ran at the speed of DPLASMA's own Cholesky. Each file's header
+gives its arguments. The numbers in this README used MKL (`BENCH_MKL_RT` set to its
+`libmkl_rt.so`, `MKL_NUM_THREADS=1`), PaRSEC's `lfq` scheduler (`BENCH_SCHED=lfq`) and
+16 Julia threads unless a table varies them; on GPUs, `BENCH_WRITEBACK=1`, with
+`BENCH_PRIO=1` for Cholesky and `BENCH_GEMM_ORDER=stagger` for GEMM, `BENCH_PREPIN=1` for
+pinned runs and `BENCH_NO_PIN=1` for pageable ones, and `BENCH_PLACE=1` on several GPUs.
 
 Single runs with PaRSEC 4.0.2411 on 2 × EPYC 7742 and 8 × A100-80GB, for orientation:
 
