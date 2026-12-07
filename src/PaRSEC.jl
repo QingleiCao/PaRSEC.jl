@@ -44,6 +44,16 @@ function _library_version(path::AbstractString)
     return VersionNumber(major[], minor[], release[])
 end
 
+# PaRSEC_jll has no library for Windows, nor for MPItrampoline (PaRSEC needs MPI's
+# constants at compile time). Say so, rather than fail on an undefined library path.
+if !PaRSEC_jll.is_available()
+    _platform = isdefined(PaRSEC_jll, :host_platform) ? PaRSEC_jll.host_platform : nothing
+    error("PaRSEC_jll has no PaRSEC library for this platform (",
+          Base.BinaryPlatforms.triplet(something(_platform, Base.BinaryPlatforms.HostPlatform())),
+          "). It is built for Linux, macOS and FreeBSD, with MPICH, Open MPI or the MPI ABI; ",
+          "MPItrampoline is not supported. MPIPreferences selects which MPI library is used.")
+end
+
 const _bindings_dir = joinpath(@__DIR__, "bindings")
 const _bindings_file = let v = _library_version(PaRSEC_jll.libparsec_path)
     file = joinpath(_bindings_dir, "LibPaRSEC_$(v.major).$(v.minor).jl")

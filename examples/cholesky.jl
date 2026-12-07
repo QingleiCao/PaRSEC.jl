@@ -1,5 +1,5 @@
 # Tiled Cholesky factorization on CPU cores.
-#   julia --project examples/cholesky.jl [tiles] [tile size] [threads]
+#   julia --project=examples examples/cholesky.jl [tiles] [tile size] [threads]
 using PaRSEC, LinearAlgebra
 
 nt = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 8

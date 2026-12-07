@@ -1,5 +1,5 @@
 # A tile-to-tile chain that crosses ranks at every step: cost of moving a tile between ranks.
-#   mpiexec -n 2 julia --project benchmark/dist_chain.jl
+#   mpiexec -n 2 julia --project=benchmark benchmark/dist_chain.jl
 using PaRSEC, MPI, Printf
 MPI.Init(threadlevel = :multiple)
 rank = MPI.Comm_rank(MPI.COMM_WORLD); nr = MPI.Comm_size(MPI.COMM_WORLD)

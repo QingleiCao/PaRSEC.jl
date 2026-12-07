@@ -1,6 +1,6 @@
 # Dagger.jl side of the comparison: the same tiles, kernels and task order, through
 # Dagger's datadeps (spawn_datadeps with In/InOut). Start Julia with -t <threads>.
-#   julia -t T dagger.jl <cpu|gpu> <potrf|gemm> <n> <nb> <threads> <gpus> <reps> [check=1]
+#   julia -t T --project=benchmark/compare/dagger benchmark/compare/dagger.jl <cpu|gpu> <potrf|gemm> <n> <nb> <threads> <gpus> <reps> [check=1]
 include("common.jl")
 using Dagger
 mode, kernel = ARGS[1], ARGS[2]

@@ -1,5 +1,5 @@
 # Tiled Cholesky on CPU cores, with the task profiler.
-#   julia --project benchmark/cholesky_cpu.jl <threads> [tiles=32] [tile size=512]
+#   julia --project=benchmark benchmark/cholesky_cpu.jl <threads> [tiles=32] [tile size=512]
 using PaRSEC, LinearAlgebra, Printf
 nth = parse(Int, ARGS[1]); nt = length(ARGS) > 1 ? parse(Int, ARGS[2]) : 32
 nb = length(ARGS) > 2 ? parse(Int, ARGS[3]) : 512

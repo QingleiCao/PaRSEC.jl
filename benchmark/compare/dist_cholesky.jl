@@ -1,6 +1,6 @@
 # Distributed tiled Cholesky with PaRSEC.jl: tiles in a PaRSEC.TileCollection, owned by the
 # ranks in a P × Q block-cyclic map (DPLASMA's distribution), CPU kernels from common.jl.
-#   mpiexec -n R julia dist_cholesky.jl <n> <nb> <threads per rank> <P> <reps> [check=1]
+#   mpiexec -n R julia --project=benchmark benchmark/compare/dist_cholesky.jl <n> <nb> <threads per rank> <P> <reps> [check=1]
 # Every rank inserts the whole task graph; PaRSEC runs each task on the owner of the tile it
 # writes and moves the tiles it reads. The matrix is generated tile by tile on the owners
 # (tasks with OUT), so its memory is also first written by PaRSEC's workers. Times are

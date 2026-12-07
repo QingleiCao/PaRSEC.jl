@@ -1,5 +1,5 @@
 # Tiled matrix product on a GPU through CUBLAS.
-#   julia --project examples/gpu_gemm.jl [tiles] [tile size]
+#   julia --project=examples examples/gpu_gemm.jl [tiles] [tile size]
 using PaRSEC, CUDA, LinearAlgebra
 
 nt = length(ARGS) >= 1 ? parse(Int, ARGS[1]) : 4

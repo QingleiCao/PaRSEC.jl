@@ -1,5 +1,5 @@
 # Cost of a task that does nothing: insertion and execution, per task.
-#   julia --project benchmark/overhead.jl <threads>
+#   julia --project=benchmark benchmark/overhead.jl <threads>
 using PaRSEC, Printf
 nth = parse(Int, ARGS[1]); N = 400_000
 nop0() = nothing; nop1(a) = nothing; nop3(a, b, c) = nothing

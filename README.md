@@ -32,7 +32,27 @@ Version 0.1, built on PaRSEC's Dynamic Task Discovery (DTD) interface.
 | CPU tasks, shared memory | tested with 1–64 PaRSEC threads, Julia 1.10 and 1.12 |
 | CUDA GPU tasks (CUDA.jl ≥ 6.5) | tested on NVIDIA A100; one GPU by default, see [GPUs](#gpus) |
 | MPI | arrays local to each rank, and tiles distributed over ranks ([`TileCollection`](#mpi)); tested with MPICH 4 and Open MPI 5, 1–4 ranks |
-| Installation | **needs `PaRSEC_jll`, which is not registered yet** ([Yggdrasil#13642](https://github.com/JuliaPackaging/Yggdrasil/pull/13642)) |
+| Installation | **needs `PaRSEC_jll`, which is not registered yet** ([Yggdrasil#13642](https://github.com/JuliaPackaging/Yggdrasil/pull/13642)); see [Installation](#installation) |
+
+## Installation
+
+Once `PaRSEC_jll` is registered:
+
+```
+pkg> add PaRSEC
+```
+
+`PaRSEC_jll` provides PaRSEC for Linux, macOS and FreeBSD, built against MPICH, Open MPI or
+the standard MPI ABI, and on x86_64 Linux also with CUDA 11.8 to 13.2. It picks the build
+that matches the MPI library [MPIPreferences](https://juliaparallel.org/MPI.jl/stable/configuration/)
+selects: `MPICH_jll` by default, or the system's MPI after `MPIPreferences.use_system_binary()`.
+MPItrampoline is not supported, because PaRSEC needs MPI's constants at compile time. For GPU
+tasks, add CUDA.jl and load it with `using CUDA`.
+
+`examples/` (tiled Cholesky on CPU cores, GEMM on a GPU) and `benchmark/` have their own
+environments: `julia --project=examples examples/cholesky.jl`. Julia 1.10 does not read the
+`[sources]` entry that points them at this checkout; there, first run
+`julia --project=examples -e 'using Pkg; Pkg.develop(path = ".")'` from the repository root.
 
 ## Tasks and data
 
@@ -242,9 +262,10 @@ julia --project -e 'using Pkg; Pkg.test()'
 The suite has three parts: CPU (`test/cpu.jl`), MPI (`mpi_rank.jl`, `mpi_dist.jl`, each run
 under `mpiexec` with 1–4 ranks) and GPU (`test/cuda.jl`). `PARSEC_TEST_THREADS` sets the
 PaRSEC thread count. `PARSEC_TEST_MPI=false` and
-`PARSEC_TEST_CUDA=false` skip the multi-rank and GPU parts. The GPU part also skips itself,
-printing `GPU TESTS SKIPPED`, when CUDA.jl or a GPU is missing; `PARSEC_TEST_CUDA=true`
-turns that into a failure. `PARSEC_TEST_GPUS=all` runs the GPU tests on all devices.
+`PARSEC_TEST_CUDA=false` skip the multi-rank and GPU parts. CUDA.jl is a test dependency;
+the GPU part skips itself, printing `GPU TESTS SKIPPED`, when no GPU is usable, and
+`PARSEC_TEST_CUDA=true` turns that into a failure. `PARSEC_TEST_GPUS=all` runs the GPU tests
+on all devices.
 
 ## Benchmarks
 
@@ -256,7 +277,10 @@ comparison with DPLASMA on tiled Cholesky and GEMM on CPUs and 1–8 GPUs (`pars
 `parsecjl_numa.jl`, `dagger.jl`, sharing the tiles, kernels and check in `common.jl` and
 `gpu_kernels.jl`), and Cholesky over MPI ranks with a `TileCollection` (`dist_cholesky.jl`);
 on three 16-core nodes it ran at the speed of DPLASMA's own Cholesky. Each file's header
-gives its arguments. The numbers in this README used MKL (`BENCH_MKL_RT` set to its
+gives its arguments and its environment: `benchmark/` for everything but `dagger.jl`, which
+has its own in `benchmark/compare/dagger/`, because DaggerGPU.jl 0.2 needs Dagger.jl 0.18 and
+CUDA.jl 5 (the versions measured), while PaRSEC.jl's GPU support needs CUDA.jl 6.5. The
+numbers in this README used MKL (`BENCH_MKL_RT` set to its
 `libmkl_rt.so`, `MKL_NUM_THREADS=1`), PaRSEC's `lfq` scheduler (`BENCH_SCHED=lfq`) and
 16 Julia threads unless a table varies them; on GPUs, `BENCH_WRITEBACK=1`, with
 `BENCH_PRIO=1` for Cholesky and `BENCH_GEMM_ORDER=stagger` for GEMM, `BENCH_PREPIN=1` for

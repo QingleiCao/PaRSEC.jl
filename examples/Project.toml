@@ -1,0 +1,10 @@
+[deps]
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+PaRSEC = "1311367b-5956-4743-9734-7c3da7f185fc"
+
+[sources]
+PaRSEC = {path = ".."}
+
+[compat]
+CUDA = "6.5"

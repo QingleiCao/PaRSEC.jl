@@ -1,5 +1,5 @@
 # PaRSEC.jl side of the comparison.
-#   julia parsecjl.jl <cpu|gpu> <potrf|gemm> <n> <nb> <threads> <gpus> <reps> [check=1]
+#   julia --project=benchmark benchmark/compare/parsecjl.jl <cpu|gpu> <potrf|gemm> <n> <nb> <threads> <gpus> <reps> [check=1]
 include("common.jl")
 using PaRSEC
 mode, kernel = ARGS[1], ARGS[2]

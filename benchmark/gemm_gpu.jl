@@ -1,5 +1,5 @@
 # Independent chains of GEMM tasks on GPUs: C[i] += A[i] * B[i], several times per tile.
-#   julia --project benchmark/gemm_gpu.jl <gpus> [tile size=4096] [tiles per GPU=6] [repetitions=24]
+#   julia --project=benchmark benchmark/gemm_gpu.jl <gpus> [tile size=4096] [tiles per GPU=6] [repetitions=24]
 using PaRSEC, CUDA, LinearAlgebra, Printf
 ngpu = parse(Int, ARGS[1]); nb = length(ARGS) > 1 ? parse(Int, ARGS[2]) : 4096
 per = length(ARGS) > 2 ? parse(Int, ARGS[3]) : 6; reps = length(ARGS) > 3 ? parse(Int, ARGS[4]) : 24
