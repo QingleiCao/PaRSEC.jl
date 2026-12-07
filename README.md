@@ -250,7 +250,7 @@ Found while testing; reproducers are in [`docs/parsec-issues/`](docs/parsec-issu
 | DTD lets a writer run before an earlier-inserted reader | yes (`min5.c`) | fixed | writers wait for earlier readers |
 | Crash in `parsec_taskpool_wait` when the last task finishes as the wait starts | yes (`min5.c`) | fixed (ICLDisco/parsec#830) | that function is not used |
 | `parsec_init` after `parsec_fini` crashes | yes (`reinit.c`) | yes; fix proposed in QingleiCao/parsec#1 | a second `init` is an error |
-| With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | yes; reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878) | one GPU by default |
+| With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | yes; reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878), fix proposed in [ICLDisco/parsec#895](https://github.com/ICLDisco/parsec/pull/895) | one GPU by default |
 | A DTD taskpool overflows at its 25th task class | yes | checked | classes are shared past 16 names, error at the limit |
 
 ## Tests
