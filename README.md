@@ -169,8 +169,8 @@ end        # host arrays C[i, j] hold the result here
   GPU. `benchmark/compare/gpu_kernels.jl` shows calls without either.
 - **One GPU is used by default.** `PaRSEC.init(gpus = :all)` enables all of them, and is
   correct when every array is always used on the same device (independent chains of
-  tasks are distributed evenly). With arbitrary graphs PaRSEC (4.0.2411 and master) can give
-  a task stale data, see [PaRSEC issues](#parsec-issues-this-package-knows-about).
+  tasks are distributed evenly). With arbitrary graphs PaRSEC 4.0.2411 and `PaRSEC_jll`
+  4.1.0 can give a task stale data, see [PaRSEC issues](#parsec-issues-this-package-knows-about).
 
 ## MPI
 
@@ -250,8 +250,13 @@ Found while testing; reproducers are in [`docs/parsec-issues/`](docs/parsec-issu
 | DTD lets a writer run before an earlier-inserted reader | yes (`min5.c`) | fixed | writers wait for earlier readers |
 | Crash in `parsec_taskpool_wait` when the last task finishes as the wait starts | yes (`min5.c`) | fixed (ICLDisco/parsec#830) | that function is not used |
 | `parsec_init` after `parsec_fini` crashes | yes (`reinit.c`) | yes; fix proposed in QingleiCao/parsec#1 | a second `init` is an error |
-| With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | yes; reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878), fix proposed in [ICLDisco/parsec#895](https://github.com/ICLDisco/parsec/pull/895) | one GPU by default |
+| With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | yes in `PaRSEC_jll` 4.1.0; reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878), fixed on master since 2026-12-10 by [ICLDisco/parsec#895](https://github.com/ICLDisco/parsec/pull/895) | one GPU by default |
 | A DTD taskpool overflows at its 25th task class | yes | checked | classes are shared past 16 names, error at the limit |
+
+PaRSEC.jl cannot use that master with its 4.1 bindings: by the time the multi-GPU fix was
+merged, master also had [ICLDisco/parsec#856](https://github.com/ICLDisco/parsec/pull/856)
+(2026-12-09), which adds a field to `parsec_context_s` ahead of fields PaRSEC.jl reads. A
+`PaRSEC_jll` built from it needs bindings generated from its headers (see `gen/README.md`).
 
 ## Tests
 
