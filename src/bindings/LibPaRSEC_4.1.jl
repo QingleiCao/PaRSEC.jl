@@ -150,7 +150,7 @@ struct pthread_cond_t
 end
 
 function Base.getproperty(x::Ptr{pthread_cond_t}, f::Symbol)
-    f === :__data && return Ptr{var"##Ctag#597"}(x + 0)
+    f === :__data && return Ptr{var"##Ctag#811"}(x + 0)
     f === :__size && return Ptr{NTuple{48, Cchar}}(x + 0)
     f === :__align && return Ptr{Clonglong}(x + 0)
     return getfield(x, f)
@@ -359,9 +359,46 @@ end
 
 const parsec_memory_registration_status_t = UInt8
 
+# typedef int ( * parsec_future_is_ready_t ) ( parsec_base_future_t * )
+const parsec_future_is_ready_t = Ptr{Cvoid}
+
+# typedef void ( * parsec_future_set_t ) ( parsec_base_future_t * , void * )
+const parsec_future_set_t = Ptr{Cvoid}
+
+# typedef void * ( * parsec_future_get_or_trigger_t ) ( parsec_base_future_t * , ... )
+const parsec_future_get_or_trigger_t = Ptr{Cvoid}
+
+# typedef void * ( * parsec_future_get_t ) ( parsec_base_future_t * )
+const parsec_future_get_t = Ptr{Cvoid}
+
+# typedef void ( * parsec_future_init_t ) ( parsec_base_future_t * , parsec_future_cb_fulfill , ... )
+const parsec_future_init_t = Ptr{Cvoid}
+
+struct parsec_future_fn_t
+    is_ready::parsec_future_is_ready_t
+    set::parsec_future_set_t
+    get_or_trigger::parsec_future_get_or_trigger_t
+    get::parsec_future_get_t
+    future_init::parsec_future_init_t
+end
+
+# typedef void ( * parsec_future_cb_fulfill ) ( parsec_base_future_t * , ... )
+const parsec_future_cb_fulfill = Ptr{Cvoid}
+
+struct parsec_base_future_t
+    item::parsec_list_item_t
+    future_class::Ptr{parsec_future_fn_t}
+    status::UInt8
+    tracked_data::Ptr{Cvoid}
+    cb_fulfill::parsec_future_cb_fulfill
+    future_lock::parsec_atomic_lock_t
+end
+
 function parsec_output_get_verbosity(output_id)
     ccall((:parsec_output_get_verbosity, libparsec), Cint, (Cint,), output_id)
 end
+
+const parsec_data_key_t = UInt64
 
 const parsec_dc_key_t = UInt64
 
@@ -393,25 +430,9 @@ struct parsec_data_collection_s
     default_dtt::parsec_datatype_t
 end
 
-const parsec_data_collection_t = parsec_data_collection_s
+mutable struct parsec_data_s end
 
-const parsec_data_key_t = UInt64
-
-struct parsec_mempool_s
-    nb_thread_mempools::Cuint
-    elt_size::Csize_t
-    pool_owner_offset::Csize_t
-    nb_max_elt::UInt32
-    obj_class::Ptr{parsec_class_t}
-    thread_mempools::Ptr{Cvoid} # thread_mempools::Ptr{parsec_thread_mempool_t}
-end
-
-function Base.getproperty(x::parsec_mempool_s, f::Symbol)
-    f === :thread_mempools && return Ptr{parsec_thread_mempool_t}(getfield(x, f))
-    return getfield(x, f)
-end
-
-const parsec_mempool_t = parsec_mempool_s
+const parsec_data_t = parsec_data_s
 
 struct parsec_lifo_opaque_s
     data::NTuple{48, UInt8}
@@ -446,43 +467,6 @@ end
 
 const parsec_lifo_t = parsec_lifo_opaque_s
 
-struct parsec_thread_mempool_s
-    data::NTuple{80, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_thread_mempool_s}, f::Symbol)
-    f === :super && return Ptr{parsec_obj_allocator_t}(x + 0)
-    f === :parent && return Ptr{Ptr{parsec_mempool_t}}(x + 16)
-    f === :nb_elt && return Ptr{UInt32}(x + 24)
-    f === :mempool && return Ptr{parsec_lifo_t}(x + 32)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_thread_mempool_s, f::Symbol)
-    r = Ref{parsec_thread_mempool_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_thread_mempool_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_thread_mempool_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_thread_mempool_s, private::Bool = false)
-    (:super, :parent, :nb_elt, :mempool, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_thread_mempool_t = parsec_thread_mempool_s
-
-mutable struct parsec_data_s end
-
-const parsec_data_t = parsec_data_s
-
 # typedef void * ( * parsec_data_allocate_t ) ( size_t matrix_size )
 const parsec_data_allocate_t = Ptr{Cvoid}
 
@@ -490,7 +474,7 @@ const parsec_data_allocate_t = Ptr{Cvoid}
 const parsec_data_free_t = Ptr{Cvoid}
 
 struct parsec_arena_s
-    data::NTuple{128, UInt8}
+    data::NTuple{144, UInt8}
 end
 
 function Base.getproperty(x::Ptr{parsec_arena_s}, f::Symbol)
@@ -504,6 +488,8 @@ function Base.getproperty(x::Ptr{parsec_arena_s}, f::Symbol)
     f === :max_released && return Ptr{Int32}(x + 108)
     f === :data_malloc && return Ptr{parsec_data_allocate_t}(x + 112)
     f === :data_free && return Ptr{parsec_data_free_t}(x + 120)
+    f === :nb_classes && return Ptr{Int32}(x + 128)
+    f === :class_lifo && return Ptr{Ptr{parsec_lifo_t}}(x + 136)
     return getfield(x, f)
 end
 
@@ -519,7 +505,7 @@ function Base.setproperty!(x::Ptr{parsec_arena_s}, f::Symbol, v)
 end
 
 function Base.propertynames(x::parsec_arena_s, private::Bool = false)
-    (:super, :area_lifo, :alignment, :elem_size, :used, :max_used, :released, :max_released, :data_malloc, :data_free, if private
+    (:super, :area_lifo, :alignment, :elem_size, :used, :max_used, :released, :max_released, :data_malloc, :data_free, :nb_classes, :class_lifo, if private
             fieldnames(typeof(x))
         else
             ()
@@ -561,122 +547,80 @@ end
 
 const parsec_data_copy_t = parsec_data_copy_s
 
-struct parsec_barrier_t
-    data::NTuple{104, UInt8}
+function __parsec_data_copy_release_nocheck(copy)
+    ccall((:__parsec_data_copy_release_nocheck, libparsec), Cvoid, (Ptr{Ptr{parsec_data_copy_t}},), copy)
 end
 
-function Base.getproperty(x::Ptr{parsec_barrier_t}, f::Symbol)
-    f === :count && return Ptr{Cint}(x + 0)
-    f === :curcount && return Ptr{Cint}(x + 4)
-    f === :generation && return Ptr{Cint}(x + 8)
-    f === :mutex && return Ptr{pthread_mutex_t}(x + 16)
-    f === :cond && return Ptr{pthread_cond_t}(x + 56)
+function __parsec_data_copy_release(copy)
+    ccall((:__parsec_data_copy_release, libparsec), Cvoid, (Ptr{Ptr{parsec_data_copy_t}},), copy)
+end
+
+function __parsec_data_copy_retain(copy)
+    ccall((:__parsec_data_copy_retain, libparsec), Int32, (Ptr{parsec_data_copy_t},), copy)
+end
+
+mutable struct parsec_profiling_stream_s end
+
+const parsec_profiling_stream_t = parsec_profiling_stream_s
+
+function parsec_profiling_trace_flags(context, key, event_id, taskpool_id, info, flags)
+    ccall((:parsec_profiling_trace_flags, libparsec), Cint, (Ptr{parsec_profiling_stream_t}, Cint, UInt64, UInt32, Ptr{Cvoid}, UInt16), context, key, event_id, taskpool_id, info, flags)
+end
+
+# typedef void * ( parsec_profiling_info_fn_t ) ( void * dst , const void * data , size_t size )
+const parsec_profiling_info_fn_t = Cvoid
+
+function parsec_profiling_trace_flags_info_fn(context, key, event_id, taskpool_id, info_fn, info_data, flags)
+    ccall((:parsec_profiling_trace_flags_info_fn, libparsec), Cint, (Ptr{parsec_profiling_stream_t}, Cint, UInt64, UInt32, Ptr{parsec_profiling_info_fn_t}, Ptr{Cvoid}, UInt16), context, key, event_id, taskpool_id, info_fn, info_data, flags)
+end
+
+struct parsec_thread_mempool_s
+    data::NTuple{128, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_thread_mempool_s}, f::Symbol)
+    f === :super && return Ptr{parsec_obj_allocator_t}(x + 0)
+    f === :parent && return Ptr{Ptr{parsec_mempool_t}}(x + 16)
+    f === :nb_elt && return Ptr{UInt32}(x + 24)
+    f === :mempool && return Ptr{parsec_lifo_t}(x + 32)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::parsec_barrier_t, f::Symbol)
-    r = Ref{parsec_barrier_t}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_barrier_t}, r)
+function Base.getproperty(x::parsec_thread_mempool_s, f::Symbol)
+    r = Ref{parsec_thread_mempool_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_thread_mempool_s}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{parsec_barrier_t}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{parsec_thread_mempool_s}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::parsec_barrier_t, private::Bool = false)
-    (:count, :curcount, :generation, :mutex, :cond, if private
+function Base.propertynames(x::parsec_thread_mempool_s, private::Bool = false)
+    (:super, :parent, :nb_elt, :mempool, if private
             fieldnames(typeof(x))
         else
             ()
         end...)
 end
 
-struct parsec_execution_stream_s
-    th_id::Int32
-    core_id::Cint
-    socket_id::Cint
-    pthread_id::pthread_t
-    rand_seed::Cuint
-    scheduler_object::Ptr{Cvoid}
-    next_task::Ptr{Cvoid} # next_task::Ptr{parsec_task_s}
-    virtual_process::Ptr{Cvoid} # virtual_process::Ptr{parsec_vp_s}
-    context_mempool::Ptr{parsec_thread_mempool_t}
-    datarepo_mempools::NTuple{21, Ptr{parsec_thread_mempool_t}}
-    dependencies_mempool::Ptr{parsec_thread_mempool_t}
+const parsec_thread_mempool_t = parsec_thread_mempool_s
+
+struct parsec_mempool_s
+    nb_thread_mempools::Cuint
+    elt_size::Csize_t
+    pool_owner_offset::Csize_t
+    nb_max_elt::UInt32
+    obj_class::Ptr{parsec_class_t}
+    thread_mempools::Ptr{parsec_thread_mempool_t}
 end
 
-function Base.getproperty(x::parsec_execution_stream_s, f::Symbol)
-    f === :next_task && return Ptr{parsec_task_s}(getfield(x, f))
-    f === :virtual_process && return Ptr{parsec_vp_s}(getfield(x, f))
-    return getfield(x, f)
+const parsec_mempool_t = parsec_mempool_s
+
+function parsec_mempool_construct(mempool, obj_class, elt_size, pool_offset, nbthreads)
+    ccall((:parsec_mempool_construct, libparsec), Cvoid, (Ptr{parsec_mempool_t}, Ptr{parsec_class_t}, Csize_t, Csize_t, Cuint), mempool, obj_class, elt_size, pool_offset, nbthreads)
 end
-
-const parsec_execution_stream_t = parsec_execution_stream_s
-
-struct parsec_vp_s
-    parsec_context::Ptr{Cvoid} # parsec_context::Ptr{parsec_context_t}
-    vp_id::Int32
-    nb_cores::Int32
-    context_mempool::parsec_mempool_t
-    datarepo_mempools::NTuple{21, parsec_mempool_t}
-    dependencies_mempool::parsec_mempool_t
-    execution_streams::NTuple{1, Ptr{parsec_execution_stream_t}}
-end
-
-function Base.getproperty(x::parsec_vp_s, f::Symbol)
-    f === :parsec_context && return Ptr{parsec_context_t}(getfield(x, f))
-    return getfield(x, f)
-end
-
-struct parsec_context_s
-    data::NTuple{320, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_context_s}, f::Symbol)
-    f === :__parsec_internal_finalization_in_progress && return Ptr{Int32}(x + 0)
-    f === :__parsec_internal_finalization_counter && return Ptr{Int32}(x + 4)
-    f === :active_taskpools && return Ptr{Int32}(x + 8)
-    f === :flags && return Ptr{Int32}(x + 12)
-    f === :comm_ctx && return Ptr{Cptrdiff_t}(x + 16)
-    f === :nb_nodes && return Ptr{Int32}(x + 24)
-    f === :my_rank && return Ptr{Int32}(x + 28)
-    f === :barrier && return Ptr{parsec_barrier_t}(x + 32)
-    f === :remote_dep_fw_mask_sizeof && return Ptr{Csize_t}(x + 136)
-    f === :pthreads && return Ptr{Ptr{pthread_t}}(x + 144)
-    f === :nb_vp && return Ptr{Int32}(x + 152)
-    f === :taskpool_list && return Ptr{Ptr{parsec_list_t}}(x + 160)
-    f === :dtd_arena_datatypes_hash_table && return Ptr{parsec_hash_table_t}(x + 168)
-    f === :dtd_arena_datatypes_next_id && return Ptr{Cint}(x + 280)
-    f === :comm_th_core && return Ptr{Cint}(x + 284)
-    f === :cpuset_allowed_mask && return Ptr{hwloc_cpuset_t}(x + 288)
-    f === :cpuset_used_mask && return Ptr{hwloc_cpuset_t}(x + 296)
-    f === :cpuset_free_mask && return Ptr{hwloc_cpuset_t}(x + 304)
-    f === :virtual_processes && return Ptr{NTuple{1, Ptr{parsec_vp_s}}}(x + 312)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_context_s, f::Symbol)
-    r = Ref{parsec_context_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_context_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_context_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_context_s, private::Bool = false)
-    (:__parsec_internal_finalization_in_progress, :__parsec_internal_finalization_counter, :active_taskpools, :flags, :comm_ctx, :nb_nodes, :my_rank, :barrier, :remote_dep_fw_mask_sizeof, :pthreads, :nb_vp, :taskpool_list, :dtd_arena_datatypes_hash_table, :dtd_arena_datatypes_next_id, :comm_th_core, :cpuset_allowed_mask, :cpuset_used_mask, :cpuset_free_mask, :virtual_processes, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_context_t = parsec_context_s
 
 # typedef void ( * parsec_termdet_monitor_taskpool_fn_t ) ( parsec_taskpool_t * tp , parsec_termdet_termination_detected_function_t cb )
 const parsec_termdet_monitor_taskpool_fn_t = Ptr{Cvoid}
@@ -723,6 +667,7 @@ struct parsec_termdet_base_module_1_0_0_t
     incoming_message_start::parsec_termdet_incoming_message_start_fn_t
     incoming_message_end::parsec_termdet_incoming_message_end_fn_t
     write_stats::parsec_termdet_write_stats_fn_t
+    nb_tasks_ends_taskpool::Cint
 end
 
 const parsec_termdet_base_module_t = parsec_termdet_base_module_1_0_0_t
@@ -743,28 +688,28 @@ const parsec_startup_fn_t = Ptr{Cvoid}
 
 const parsec_dependency_t = Int32
 
-struct var"##Ctag#599"
+struct var"##Ctag#813"
     data::NTuple{24, UInt8}
 end
 
-function Base.getproperty(x::Ptr{var"##Ctag#599"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#813"}, f::Symbol)
     f === :range && return Ptr{Cvoid}(x + 0)
     f === :v_func && return Ptr{Cvoid}(x + 0)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#599", f::Symbol)
-    r = Ref{var"##Ctag#599"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#599"}, r)
+function Base.getproperty(x::var"##Ctag#813", f::Symbol)
+    r = Ref{var"##Ctag#813"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#813"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#599"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#813"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::var"##Ctag#599", private::Bool = false)
+function Base.propertynames(x::var"##Ctag#813", private::Bool = false)
     (:range, :v_func, if private
             fieldnames(typeof(x))
         else
@@ -777,7 +722,7 @@ struct parsec_expr_s
 end
 
 function Base.getproperty(x::Ptr{parsec_expr_s}, f::Symbol)
-    f === :u_expr && return Ptr{var"##Ctag#599"}(x + 0)
+    f === :u_expr && return Ptr{var"##Ctag#813"}(x + 0)
     f === :op && return Ptr{Cuchar}(x + 24)
     return getfield(x, f)
 end
@@ -965,7 +910,7 @@ struct parsec_taskpool_s
     nb_task_classes::UInt32
     priority::Int32
     nb_pending_actions::Int32
-    context::Ptr{parsec_context_t}
+    context::Ptr{Cvoid} # context::Ptr{parsec_context_t}
     tdm::parsec_termdet_monitor_t
     startup_hook::parsec_startup_fn_t
     task_classes_array::Ptr{Ptr{parsec_task_class_t}}
@@ -980,6 +925,11 @@ struct parsec_taskpool_s
     update_nb_runtime_task::parsec_update_ref_t
     dependencies_array::Ptr{Ptr{Cvoid}}
     repo_array::Ptr{Ptr{data_repo_t}}
+end
+
+function Base.getproperty(x::parsec_taskpool_s, f::Symbol)
+    f === :context && return Ptr{parsec_context_t}(getfield(x, f))
+    return getfield(x, f)
 end
 
 const parsec_taskpool_t = parsec_taskpool_s
@@ -1109,7 +1059,7 @@ struct parsec_device_module_s
     kernel_scheduler::parsec_device_kernel_scheduler_function_t
     all_devices_attached::parsec_device_all_devices_attached_f
     infos::parsec_info_object_array_t
-    context::Ptr{parsec_context_s}
+    context::Ptr{Cvoid} # context::Ptr{parsec_context_s}
     name::Ptr{Cchar}
     data_in_from_device::Ptr{UInt64}
     data_out_to_host::UInt64
@@ -1129,6 +1079,11 @@ struct parsec_device_module_s
     data_in_array_size::UInt8
     device_index::UInt8
     type::UInt8
+end
+
+function Base.getproperty(x::parsec_device_module_s, f::Symbol)
+    f === :context && return Ptr{parsec_context_s}(getfield(x, f))
+    return getfield(x, f)
 end
 
 const parsec_device_module_t = parsec_device_module_s
@@ -1177,7 +1132,49 @@ struct parsec_task_s
     data::NTuple{20, parsec_data_pair_t}
 end
 
+struct parsec_execution_stream_s
+    th_id::Int32
+    core_id::Cint
+    socket_id::Cint
+    pthread_id::pthread_t
+    rand_seed::Cuint
+    scheduler_object::Ptr{Cvoid}
+    next_task::Ptr{parsec_task_s}
+    nb_tasks_deferred_tp::Ptr{parsec_taskpool_s}
+    nb_tasks_deferred::Int32
+    nb_tasks_defer_ok::Int32
+    virtual_process::Ptr{Cvoid} # virtual_process::Ptr{parsec_vp_s}
+    context_mempool::Ptr{parsec_thread_mempool_t}
+    datarepo_mempools::NTuple{21, Ptr{parsec_thread_mempool_t}}
+    dependencies_mempool::Ptr{parsec_thread_mempool_t}
+end
+
+function Base.getproperty(x::parsec_execution_stream_s, f::Symbol)
+    f === :virtual_process && return Ptr{parsec_vp_s}(getfield(x, f))
+    return getfield(x, f)
+end
+
+const parsec_execution_stream_t = parsec_execution_stream_s
+
+const data_repo_entry_t = data_repo_entry_s
+
+function __data_repo_lookup_entry_and_create(es, repo, key)
+    ccall((:__data_repo_lookup_entry_and_create, libparsec), Ptr{data_repo_entry_t}, (Ptr{parsec_execution_stream_t}, Ptr{data_repo_t}, parsec_key_t), es, repo, key)
+end
+
+function __data_repo_entry_used_once(repo, key)
+    ccall((:__data_repo_entry_used_once, libparsec), Cvoid, (Ptr{data_repo_t}, parsec_key_t), repo, key)
+end
+
+function __data_repo_entry_addto_usage_limit(repo, key, usagelmt)
+    ccall((:__data_repo_entry_addto_usage_limit, libparsec), Cvoid, (Ptr{data_repo_t}, parsec_key_t, UInt32), repo, key, usagelmt)
+end
+
+const parsec_info_id_t = Cint
+
 const parsec_task_t = parsec_task_s
+
+const parsec_data_collection_t = parsec_data_collection_s
 
 struct parsec_dtd_task_atomic_write_s
     run::Int32
@@ -1231,6 +1228,7 @@ struct parsec_dtd_tile_s
     last_user::parsec_dtd_tile_user_t
     last_writer::parsec_dtd_tile_user_t
     atomic_write::parsec_dtd_tile_atomic_write_t
+    readers::Int32
 end
 
 const parsec_dtd_tile_t = parsec_dtd_tile_s
@@ -1238,84 +1236,6 @@ const parsec_dtd_tile_t = parsec_dtd_tile_s
 function parsec_dtd_tile_of(dc, key)
     ccall((:parsec_dtd_tile_of, libparsec), Ptr{parsec_dtd_tile_t}, (Ptr{parsec_data_collection_t}, parsec_data_key_t), dc, key)
 end
-
-# typedef int ( * parsec_future_is_ready_t ) ( parsec_base_future_t * )
-const parsec_future_is_ready_t = Ptr{Cvoid}
-
-# typedef void ( * parsec_future_set_t ) ( parsec_base_future_t * , void * )
-const parsec_future_set_t = Ptr{Cvoid}
-
-# typedef void * ( * parsec_future_get_or_trigger_t ) ( parsec_base_future_t * , ... )
-const parsec_future_get_or_trigger_t = Ptr{Cvoid}
-
-# typedef void * ( * parsec_future_get_t ) ( parsec_base_future_t * )
-const parsec_future_get_t = Ptr{Cvoid}
-
-# typedef void ( * parsec_future_init_t ) ( parsec_base_future_t * , parsec_future_cb_fulfill , ... )
-const parsec_future_init_t = Ptr{Cvoid}
-
-struct parsec_future_fn_t
-    is_ready::parsec_future_is_ready_t
-    set::parsec_future_set_t
-    get_or_trigger::parsec_future_get_or_trigger_t
-    get::parsec_future_get_t
-    future_init::parsec_future_init_t
-end
-
-# typedef void ( * parsec_future_cb_fulfill ) ( parsec_base_future_t * , ... )
-const parsec_future_cb_fulfill = Ptr{Cvoid}
-
-struct parsec_base_future_t
-    item::parsec_list_item_t
-    future_class::Ptr{parsec_future_fn_t}
-    status::UInt8
-    tracked_data::Ptr{Cvoid}
-    cb_fulfill::parsec_future_cb_fulfill
-    future_lock::parsec_atomic_lock_t
-end
-
-function __parsec_data_copy_release(copy)
-    ccall((:__parsec_data_copy_release, libparsec), Cvoid, (Ptr{Ptr{parsec_data_copy_t}},), copy)
-end
-
-function __parsec_data_copy_retain(copy)
-    ccall((:__parsec_data_copy_retain, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
-end
-
-mutable struct parsec_profiling_stream_s end
-
-const parsec_profiling_stream_t = parsec_profiling_stream_s
-
-function parsec_profiling_trace_flags(context, key, event_id, taskpool_id, info, flags)
-    ccall((:parsec_profiling_trace_flags, libparsec), Cint, (Ptr{parsec_profiling_stream_t}, Cint, UInt64, UInt32, Ptr{Cvoid}, UInt16), context, key, event_id, taskpool_id, info, flags)
-end
-
-# typedef void * ( parsec_profiling_info_fn_t ) ( void * dst , const void * data , size_t size )
-const parsec_profiling_info_fn_t = Cvoid
-
-function parsec_profiling_trace_flags_info_fn(context, key, event_id, taskpool_id, info_fn, info_data, flags)
-    ccall((:parsec_profiling_trace_flags_info_fn, libparsec), Cint, (Ptr{parsec_profiling_stream_t}, Cint, UInt64, UInt32, Ptr{parsec_profiling_info_fn_t}, Ptr{Cvoid}, UInt16), context, key, event_id, taskpool_id, info_fn, info_data, flags)
-end
-
-function parsec_mempool_construct(mempool, obj_class, elt_size, pool_offset, nbthreads)
-    ccall((:parsec_mempool_construct, libparsec), Cvoid, (Ptr{parsec_mempool_t}, Ptr{parsec_class_t}, Csize_t, Csize_t, Cuint), mempool, obj_class, elt_size, pool_offset, nbthreads)
-end
-
-const data_repo_entry_t = data_repo_entry_s
-
-function __data_repo_lookup_entry_and_create(es, repo, key)
-    ccall((:__data_repo_lookup_entry_and_create, libparsec), Ptr{data_repo_entry_t}, (Ptr{parsec_execution_stream_t}, Ptr{data_repo_t}, parsec_key_t), es, repo, key)
-end
-
-function __data_repo_entry_used_once(repo, key)
-    ccall((:__data_repo_entry_used_once, libparsec), Cvoid, (Ptr{data_repo_t}, parsec_key_t), repo, key)
-end
-
-function __data_repo_entry_addto_usage_limit(repo, key, usagelmt)
-    ccall((:__data_repo_entry_addto_usage_limit, libparsec), Cvoid, (Ptr{data_repo_t}, parsec_key_t, UInt32), repo, key, usagelmt)
-end
-
-const parsec_info_id_t = Cint
 
 struct parsec_arena_datatype_s
     super::parsec_object_t
@@ -1404,6 +1324,10 @@ end
 
 function parsec_atomic_rmb()
     ccall((:parsec_atomic_rmb, libparsec), Cvoid, ())
+end
+
+function parsec_atomic_load_int32(location)
+    ccall((:parsec_atomic_load_int32, libparsec), Int32, (Ptr{Int32},), location)
 end
 
 function parsec_atomic_cas_int32(location, old_value, new_value)
@@ -1618,6 +1542,108 @@ function parsec_list_nolock_chain_sort_mergesort(list, off)
     ccall((:parsec_list_nolock_chain_sort_mergesort, libparsec), Cvoid, (Ptr{parsec_list_t}, Csize_t), list, off)
 end
 
+struct parsec_barrier_t
+    data::NTuple{104, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_barrier_t}, f::Symbol)
+    f === :count && return Ptr{Cint}(x + 0)
+    f === :curcount && return Ptr{Cint}(x + 4)
+    f === :generation && return Ptr{Cint}(x + 8)
+    f === :mutex && return Ptr{pthread_mutex_t}(x + 16)
+    f === :cond && return Ptr{pthread_cond_t}(x + 56)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_barrier_t, f::Symbol)
+    r = Ref{parsec_barrier_t}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_barrier_t}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_barrier_t}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_barrier_t, private::Bool = false)
+    (:count, :curcount, :generation, :mutex, :cond, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+struct parsec_context_config_s
+    nb_tasks_defer_max::Int32
+end
+
+const parsec_context_config_t = parsec_context_config_s
+
+struct parsec_vp_s
+    parsec_context::Ptr{Cvoid} # parsec_context::Ptr{parsec_context_t}
+    vp_id::Int32
+    nb_cores::Int32
+    context_mempool::parsec_mempool_t
+    datarepo_mempools::NTuple{21, parsec_mempool_t}
+    dependencies_mempool::parsec_mempool_t
+    execution_streams::NTuple{1, Ptr{parsec_execution_stream_t}}
+end
+
+function Base.getproperty(x::parsec_vp_s, f::Symbol)
+    f === :parsec_context && return Ptr{parsec_context_t}(getfield(x, f))
+    return getfield(x, f)
+end
+
+struct parsec_context_s
+    data::NTuple{328, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_context_s}, f::Symbol)
+    f === :__parsec_internal_finalization_in_progress && return Ptr{Int32}(x + 0)
+    f === :__parsec_internal_finalization_counter && return Ptr{Int32}(x + 4)
+    f === :active_taskpools && return Ptr{Int32}(x + 8)
+    f === :flags && return Ptr{Int32}(x + 12)
+    f === :comm_ctx && return Ptr{Cptrdiff_t}(x + 16)
+    f === :nb_nodes && return Ptr{Int32}(x + 24)
+    f === :my_rank && return Ptr{Int32}(x + 28)
+    f === :barrier && return Ptr{parsec_barrier_t}(x + 32)
+    f === :remote_dep_fw_mask_sizeof && return Ptr{Csize_t}(x + 136)
+    f === :pthreads && return Ptr{Ptr{pthread_t}}(x + 144)
+    f === :nb_vp && return Ptr{Int32}(x + 152)
+    f === :taskpool_list && return Ptr{Ptr{parsec_list_t}}(x + 160)
+    f === :dtd_arena_datatypes_hash_table && return Ptr{parsec_hash_table_t}(x + 168)
+    f === :dtd_arena_datatypes_next_id && return Ptr{Cint}(x + 280)
+    f === :config && return Ptr{parsec_context_config_t}(x + 284)
+    f === :comm_th_core && return Ptr{Cint}(x + 288)
+    f === :cpuset_allowed_mask && return Ptr{hwloc_cpuset_t}(x + 296)
+    f === :cpuset_used_mask && return Ptr{hwloc_cpuset_t}(x + 304)
+    f === :cpuset_free_mask && return Ptr{hwloc_cpuset_t}(x + 312)
+    f === :virtual_processes && return Ptr{NTuple{1, Ptr{parsec_vp_s}}}(x + 320)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_context_s, f::Symbol)
+    r = Ref{parsec_context_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_context_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_context_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_context_s, private::Bool = false)
+    (:__parsec_internal_finalization_in_progress, :__parsec_internal_finalization_counter, :active_taskpools, :flags, :comm_ctx, :nb_nodes, :my_rank, :barrier, :remote_dep_fw_mask_sizeof, :pthreads, :nb_vp, :taskpool_list, :dtd_arena_datatypes_hash_table, :dtd_arena_datatypes_next_id, :config, :comm_th_core, :cpuset_allowed_mask, :cpuset_used_mask, :cpuset_free_mask, :virtual_processes, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const parsec_context_t = parsec_context_s
+
 # typedef void ( * parsec_external_fini_cb_t ) ( void * )
 const parsec_external_fini_cb_t = Ptr{Cvoid}
 
@@ -1627,6 +1653,13 @@ struct parsec_external_fini_s
 end
 
 const parsec_external_fini_t = parsec_external_fini_s
+
+struct parsec_dep_context_s
+    parent::Ptr{parsec_task_t}
+    incoming_bytes::Csize_t
+end
+
+const parsec_dep_context_t = parsec_dep_context_s
 
 const remote_dep_datakey_t = Culong
 
@@ -1673,6 +1706,7 @@ struct parsec_dep_data_description_s
     data::Ptr{parsec_data_copy_s}
     _local::parsec_dep_type_description_s
     remote::parsec_dep_type_description_s
+    incoming_bytes::Csize_t
     data_future::Ptr{parsec_datacopy_future_t}
     preferred_device::Int32
 end
@@ -1908,6 +1942,10 @@ function parsec_type_extent(type, lb, extent)
     ccall((:parsec_type_extent, libparsec), Cint, (parsec_datatype_t, Ptr{Cptrdiff_t}, Ptr{Cptrdiff_t}), type, lb, extent)
 end
 
+function parsec_type_true_extent(type, true_lb, true_extent)
+    ccall((:parsec_type_true_extent, libparsec), Cint, (parsec_datatype_t, Ptr{Cptrdiff_t}, Ptr{Cptrdiff_t}), type, true_lb, true_extent)
+end
+
 function parsec_type_free(type)
     ccall((:parsec_type_free, libparsec), Cint, (Ptr{parsec_datatype_t},), type)
 end
@@ -2026,6 +2064,10 @@ end
 
 function parsec_data_destroy(holder)
     ccall((:parsec_data_destroy, libparsec), Cvoid, (Ptr{parsec_data_t},), holder)
+end
+
+function parsec_data_destroy_deferred(holder)
+    ccall((:parsec_data_destroy_deferred, libparsec), Cvoid, (Ptr{parsec_data_t},), holder)
 end
 
 function parsec_arena_datatype_set_type(adt, elem_size, alignment, opaque_dtt)
@@ -2171,51 +2213,101 @@ function parsec_dc_lookup(key)
     ccall((:parsec_dc_lookup, libparsec), Ptr{parsec_dc_t}, (parsec_dc_key_t,), key)
 end
 
-function __parsec_schedule(arg1, arg2, distance)
-    ccall((:__parsec_schedule, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, Int32), arg1, arg2, distance)
+function parsec_lifo_is_empty(lifo)
+    ccall((:parsec_lifo_is_empty, libparsec), Cint, (Ptr{parsec_lifo_t},), lifo)
 end
 
-function __parsec_schedule_vp(arg1, arg2, distance)
-    ccall((:__parsec_schedule_vp, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{Ptr{parsec_task_t}}, Int32), arg1, arg2, distance)
+function parsec_nolock_lifo_is_empty(lifo)
+    ccall((:parsec_nolock_lifo_is_empty, libparsec), Cint, (Ptr{parsec_lifo_t},), lifo)
 end
 
-function __parsec_schedule_flush_private(es)
-    ccall((:__parsec_schedule_flush_private, libparsec), Cint, (Ptr{parsec_execution_stream_t},), es)
+function parsec_lifo_push(lifo, item)
+    ccall((:parsec_lifo_push, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, item)
 end
 
-function __parsec_reschedule(es, task)
-    ccall((:__parsec_reschedule, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, task)
+function parsec_lifo_nolock_push(lifo, item)
+    ccall((:parsec_lifo_nolock_push, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, item)
 end
 
-function __parsec_context_wait(es)
-    ccall((:__parsec_context_wait, libparsec), Cint, (Ptr{parsec_execution_stream_t},), es)
+function parsec_lifo_chain(lifo, items)
+    ccall((:parsec_lifo_chain, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, items)
 end
 
-function __parsec_execute(arg1, arg2)
-    ccall((:__parsec_execute, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), arg1, arg2)
+function parsec_lifo_nolock_chain(lifo, items)
+    ccall((:parsec_lifo_nolock_chain, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, items)
 end
 
-function __parsec_complete_execution(es, task)
-    ccall((:__parsec_complete_execution, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, task)
+function parsec_lifo_pop(lifo)
+    ccall((:parsec_lifo_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
 end
 
-function parsec_taskpool_update_runtime_nbtask(tp, nb_tasks)
-    ccall((:parsec_taskpool_update_runtime_nbtask, libparsec), Cint, (Ptr{parsec_taskpool_t}, Int32), tp, nb_tasks)
+function parsec_lifo_try_pop(lifo)
+    ccall((:parsec_lifo_try_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
 end
 
-function parsec_taskpool_termination_detected(tp)
-    ccall((:parsec_taskpool_termination_detected, libparsec), Cvoid, (Ptr{parsec_taskpool_t},), tp)
+function parsec_lifo_nolock_pop(lifo)
+    ccall((:parsec_lifo_nolock_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
 end
 
-function parsec_set_scheduler(parsec)
-    ccall((:parsec_set_scheduler, libparsec), Cint, (Ptr{parsec_context_t},), parsec)
+function parsec_lifo_detach_chain(lifo)
+    ccall((:parsec_lifo_detach_chain, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
 end
 
-function parsec_remove_scheduler(parsec)
-    ccall((:parsec_remove_scheduler, libparsec), Cvoid, (Ptr{parsec_context_t},), parsec)
+function parsec_lifo_nolock_detach_chain(lifo)
+    ccall((:parsec_lifo_nolock_detach_chain, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
 end
 
-mutable struct parsec_sched_module_s end
+function parsec_lifo_item_alloc(lifo, truesize)
+    ccall((:parsec_lifo_item_alloc, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t}, Csize_t), lifo, truesize)
+end
+
+function parsec_lifo_item_storage_free(storage)
+    ccall((:parsec_lifo_item_storage_free, libparsec), Cvoid, (Ptr{Cvoid},), storage)
+end
+
+function parsec_lifo_item_free(item)
+    ccall((:parsec_lifo_item_free, libparsec), Cvoid, (Ptr{parsec_list_item_t},), item)
+end
+
+function parsec_arena_auto_init()
+    ccall((:parsec_arena_auto_init, libparsec), Cint, ())
+end
+
+function parsec_arena_auto_fini()
+    ccall((:parsec_arena_auto_fini, libparsec), Cvoid, ())
+end
+
+function parsec_arena_set_count_classes(arena, max_count)
+    ccall((:parsec_arena_set_count_classes, libparsec), Cint, (Ptr{parsec_arena_t}, Csize_t), arena, max_count)
+end
+
+function parsec_arena_construct(arena, elem_size, alignment)
+    ccall((:parsec_arena_construct, libparsec), Cint, (Ptr{parsec_arena_t}, Csize_t, Csize_t), arena, elem_size, alignment)
+end
+
+function parsec_arena_construct_ex(arena, elem_size, alignment, max_used, max_released)
+    ccall((:parsec_arena_construct_ex, libparsec), Cint, (Ptr{parsec_arena_t}, Csize_t, Csize_t, Csize_t, Csize_t), arena, elem_size, alignment, max_used, max_released)
+end
+
+function parsec_arena_get_new_copy(arena, count, device, dtt)
+    ccall((:parsec_arena_get_new_copy, libparsec), Ptr{parsec_data_copy_t}, (Ptr{parsec_arena_t}, Csize_t, Cint, parsec_datatype_t), arena, count, device, dtt)
+end
+
+function parsec_arena_allocate_device_private(copy, arena, count, device, dtt)
+    ccall((:parsec_arena_allocate_device_private, libparsec), Cint, (Ptr{parsec_data_copy_t}, Ptr{parsec_arena_t}, Csize_t, Cint, parsec_datatype_t), copy, arena, count, device, dtt)
+end
+
+function parsec_arena_release(ptr)
+    ccall((:parsec_arena_release, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), ptr)
+end
+
+# typedef void ( * parsec_future_cb_nested ) ( parsec_base_future_t * * , ... )
+const parsec_future_cb_nested = Ptr{Cvoid}
+
+struct parsec_countable_future_t
+    super::parsec_base_future_t
+    count::Int32
+end
 
 struct parsec_output_stream_t
     super::parsec_object_t
@@ -2283,259 +2375,6 @@ end
 
 function parsec_debug_backtrace_dump()
     ccall((:parsec_debug_backtrace_dump, libparsec), Cvoid, ())
-end
-
-function parsec_release_task_to_mempool(es, this_task)
-    ccall((:parsec_release_task_to_mempool, libparsec), parsec_hook_return_t, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
-end
-
-function parsec_release_task_to_mempool_update_nbtasks(es, this_task)
-    ccall((:parsec_release_task_to_mempool_update_nbtasks, libparsec), parsec_hook_return_t, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
-end
-
-function parsec_release_task_to_mempool_and_count_as_runtime_tasks(es, this_task)
-    ccall((:parsec_release_task_to_mempool_and_count_as_runtime_tasks, libparsec), parsec_hook_return_t, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
-end
-
-@cenum parsec_dtd_op_t::UInt32 begin
-    PARSEC_INPUT = 1048576
-    PARSEC_OUTPUT = 2097152
-    PARSEC_INOUT = 3145728
-    PARSEC_ATOMIC_WRITE = 6291456
-    PARSEC_SCRATCH = 8388608
-    PARSEC_VALUE = 9437184
-    PARSEC_REF = 10485760
-    PARSEC_GET_OP_TYPE = 15728640
-    PARSEC_NOT_A_FLOW = 8388608
-    PARSEC_AFFINITY = 65536
-    PARSEC_DONT_TRACK = 131072
-    PARSEC_PUSHOUT = 262144
-    PARSEC_PULLIN = 524288
-    PARSEC_PROFILE_INFO = 16777216
-    PARSEC_GET_OTHER_FLAG_INFO = 17760256
-    PARSEC_GET_REGION_INFO = 65535
-end
-
-@cenum parsec_dtd_size_t::Int32 begin
-    PASSED_BY_REF = -2
-    PARSEC_DTD_ARG_END = -1
-    PARSEC_DTD_EMPTY_FLAG = 0
-end
-
-struct parsec_dtd_param_t
-    op::parsec_dtd_op_t
-    size::Clong
-    profile_info::Ptr{Cchar}
-end
-
-# typedef int ( * parsec_advance_task_function_t ) ( parsec_device_gpu_module_t * gpu_device , parsec_gpu_task_t * gpu_task , parsec_gpu_exec_stream_t * gpu_stream )
-const parsec_advance_task_function_t = Ptr{Cvoid}
-
-struct parsec_dtd_task_class_s
-    super::parsec_task_class_t
-    ht_item::parsec_hash_table_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    local_task_mempool::parsec_mempool_t
-    remote_task_mempool::parsec_mempool_t
-    params_offset::Csize_t
-    value_block_size::Csize_t
-    rank_sent_to_storage_offset::Csize_t
-    rank_info_words::Cint
-    dep_datatype_index::Int8
-    dep_out_index::Int8
-    dep_in_index::Int8
-    count_of_params::Int8
-    ref_count::Cint
-    params::Ptr{parsec_dtd_param_t}
-    cpu_func_ptr::Ptr{parsec_hook_t}
-    gpu_func_ptr::parsec_advance_task_function_t
-    atomic_write_fence::Int8
-end
-
-const parsec_dtd_task_class_t = parsec_dtd_task_class_s
-
-function parsec_dtd_attach_arena_datatype(ctx, adt, id)
-    ccall((:parsec_dtd_attach_arena_datatype, libparsec), Cint, (Ptr{parsec_context_t}, Ptr{parsec_arena_datatype_t}, Ptr{Cint}), ctx, adt, id)
-end
-
-function parsec_dtd_detach_arena_datatype(ctx, id)
-    ccall((:parsec_dtd_detach_arena_datatype, libparsec), Ptr{parsec_arena_datatype_t}, (Ptr{parsec_context_t}, Cint), ctx, id)
-end
-
-function parsec_dtd_get_arena_datatype(ctx, id)
-    ccall((:parsec_dtd_get_arena_datatype, libparsec), Ptr{parsec_arena_datatype_t}, (Ptr{parsec_context_t}, Cint), ctx, id)
-end
-
-function parsec_dtd_free_arena_datatype(ctx, id)
-    ccall((:parsec_dtd_free_arena_datatype, libparsec), Cint, (Ptr{parsec_context_t}, Cint), ctx, id)
-end
-
-struct hook_info
-    hook::Ptr{parsec_hook_t}
-end
-
-struct parsec_dtd_taskpool_s
-    super::parsec_taskpool_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    enqueue_flag::Cint
-    task_id::Int32
-    task_window_size::Cint
-    task_threshold_size::Int32
-    total_tasks_to_be_exec::Cint
-    local_task_inserted::UInt32
-    task_class_lock::parsec_atomic_lock_t
-    task_window_lock::parsec_atomic_lock_t
-    new_tile_keys::Int64
-    new_tile_dc::parsec_data_collection_t
-    hash_table_bucket_mempool::Ptr{parsec_mempool_t}
-    task_hash_table::Ptr{parsec_hash_table_t}
-    function_h_table::Ptr{parsec_hash_table_t}
-    actual_hook::NTuple{25, hook_info}
-end
-
-const parsec_dtd_taskpool_t = parsec_dtd_taskpool_s
-
-# typedef parsec_hook_return_t ( parsec_dtd_funcptr_t ) ( parsec_execution_stream_t * , parsec_task_t * )
-const parsec_dtd_funcptr_t = Cvoid
-
-function parsec_dtd_tile_new(dtd_tp, rank)
-    ccall((:parsec_dtd_tile_new, libparsec), Ptr{parsec_dtd_tile_t}, (Ptr{parsec_taskpool_t}, Cint), dtd_tp, rank)
-end
-
-function parsec_dtd_get_dev_ptr(this_task, i)
-    ccall((:parsec_dtd_get_dev_ptr, libparsec), Ptr{Cvoid}, (Ptr{parsec_task_t}, Cint), this_task, i)
-end
-
-function parsec_insert_dtd_task(this_task)
-    ccall((:parsec_insert_dtd_task, libparsec), Cvoid, (Ptr{parsec_task_t},), this_task)
-end
-
-function parsec_dtd_data_collection_init(dc)
-    ccall((:parsec_dtd_data_collection_init, libparsec), Cvoid, (Ptr{parsec_data_collection_t},), dc)
-end
-
-function parsec_dtd_data_collection_fini(dc)
-    ccall((:parsec_dtd_data_collection_fini, libparsec), Cvoid, (Ptr{parsec_data_collection_t},), dc)
-end
-
-function parsec_dtd_taskpool_new()
-    ccall((:parsec_dtd_taskpool_new, libparsec), Ptr{parsec_taskpool_t}, ())
-end
-
-function parsec_dtd_data_flush(tp, tile)
-    ccall((:parsec_dtd_data_flush, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{parsec_dtd_tile_t}), tp, tile)
-end
-
-function parsec_dtd_data_flush_all(tp, dc)
-    ccall((:parsec_dtd_data_flush_all, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{parsec_data_collection_t}), tp, dc)
-end
-
-function parsec_dtd_get_taskpool(this_task)
-    ccall((:parsec_dtd_get_taskpool, libparsec), Ptr{parsec_taskpool_t}, (Ptr{parsec_task_t},), this_task)
-end
-
-function parsec_dtd_dequeue_taskpool(tp)
-    ccall((:parsec_dtd_dequeue_taskpool, libparsec), Cint, (Ptr{parsec_taskpool_t},), tp)
-end
-
-function parsec_dtd_create_task_classv(name, nb_params, params)
-    ccall((:parsec_dtd_create_task_classv, libparsec), Ptr{parsec_dtd_task_class_t}, (Ptr{Cchar}, Cint, Ptr{parsec_dtd_param_t}), name, nb_params, params)
-end
-
-function parsec_dtd_task_class_release(tp, tc)
-    ccall((:parsec_dtd_task_class_release, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Ptr{parsec_task_class_t}), tp, tc)
-end
-
-function parsec_dtd_task_class_add_chore(tp, tc, device_type, _function)
-    ccall((:parsec_dtd_task_class_add_chore, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{parsec_task_class_t}, Cint, Ptr{Cvoid}), tp, tc, device_type, _function)
-end
-
-function parsec_dtd_register_task_class(tp, key, value)
-    ccall((:parsec_dtd_register_task_class, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, UInt64, Ptr{parsec_task_class_t}), tp, key, value)
-end
-
-function parsec_lifo_is_empty(lifo)
-    ccall((:parsec_lifo_is_empty, libparsec), Cint, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_nolock_lifo_is_empty(lifo)
-    ccall((:parsec_nolock_lifo_is_empty, libparsec), Cint, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_lifo_push(lifo, item)
-    ccall((:parsec_lifo_push, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, item)
-end
-
-function parsec_lifo_nolock_push(lifo, item)
-    ccall((:parsec_lifo_nolock_push, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, item)
-end
-
-function parsec_lifo_chain(lifo, items)
-    ccall((:parsec_lifo_chain, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, items)
-end
-
-function parsec_lifo_nolock_chain(lifo, items)
-    ccall((:parsec_lifo_nolock_chain, libparsec), Cvoid, (Ptr{parsec_lifo_t}, Ptr{parsec_list_item_t}), lifo, items)
-end
-
-function parsec_lifo_pop(lifo)
-    ccall((:parsec_lifo_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_lifo_try_pop(lifo)
-    ccall((:parsec_lifo_try_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_lifo_nolock_pop(lifo)
-    ccall((:parsec_lifo_nolock_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_lifo_detach_chain(lifo)
-    ccall((:parsec_lifo_detach_chain, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_lifo_nolock_detach_chain(lifo)
-    ccall((:parsec_lifo_nolock_detach_chain, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t},), lifo)
-end
-
-function parsec_lifo_item_alloc(lifo, truesize)
-    ccall((:parsec_lifo_item_alloc, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_lifo_t}, Csize_t), lifo, truesize)
-end
-
-function parsec_lifo_item_storage_free(storage)
-    ccall((:parsec_lifo_item_storage_free, libparsec), Cvoid, (Ptr{Cvoid},), storage)
-end
-
-function parsec_lifo_item_free(item)
-    ccall((:parsec_lifo_item_free, libparsec), Cvoid, (Ptr{parsec_list_item_t},), item)
-end
-
-function parsec_arena_construct(arena, elem_size, alignment)
-    ccall((:parsec_arena_construct, libparsec), Cint, (Ptr{parsec_arena_t}, Csize_t, Csize_t), arena, elem_size, alignment)
-end
-
-function parsec_arena_construct_ex(arena, elem_size, alignment, max_used, max_released)
-    ccall((:parsec_arena_construct_ex, libparsec), Cint, (Ptr{parsec_arena_t}, Csize_t, Csize_t, Csize_t, Csize_t), arena, elem_size, alignment, max_used, max_released)
-end
-
-function parsec_arena_get_new_copy(arena, count, device, dtt)
-    ccall((:parsec_arena_get_new_copy, libparsec), Ptr{parsec_data_copy_t}, (Ptr{parsec_arena_t}, Csize_t, Cint, parsec_datatype_t), arena, count, device, dtt)
-end
-
-function parsec_arena_allocate_device_private(copy, arena, count, device, dtt)
-    ccall((:parsec_arena_allocate_device_private, libparsec), Cint, (Ptr{parsec_data_copy_t}, Ptr{parsec_arena_t}, Csize_t, Cint, parsec_datatype_t), copy, arena, count, device, dtt)
-end
-
-function parsec_arena_release(ptr)
-    ccall((:parsec_arena_release, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), ptr)
-end
-
-# typedef void ( * parsec_future_cb_nested ) ( parsec_base_future_t * * , ... )
-const parsec_future_cb_nested = Ptr{Cvoid}
-
-struct parsec_countable_future_t
-    super::parsec_base_future_t
-    count::Int32
 end
 
 function parsec_data_copy_is_placeholder(copy)
@@ -3102,6 +2941,25 @@ function parsec_device_data_copy_try_pin_reader(copy)
     ccall((:parsec_device_data_copy_try_pin_reader, libparsec), Cint, (Ptr{parsec_data_copy_t},), copy)
 end
 
+function parsec_device_copy_needs_writeback(reader, copy)
+    ccall((:parsec_device_copy_needs_writeback, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_data_copy_t}), reader, copy)
+end
+
+function parsec_device_request_writeback(es, copy, reader, reader_flow)
+    ccall((:parsec_device_request_writeback, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_data_copy_t}, Ptr{parsec_task_t}, Cint), es, copy, reader, reader_flow)
+end
+
+function parsec_device_copy_out_of_reach_of_comm(copy)
+    ccall((:parsec_device_copy_out_of_reach_of_comm, libparsec), Cint, (Ptr{parsec_data_copy_t},), copy)
+end
+
+# typedef void ( parsec_device_writeback_callback_t ) ( void * cookie , parsec_data_copy_t * host_copy )
+const parsec_device_writeback_callback_t = Cvoid
+
+function parsec_device_request_writeback_notify(es, copy, reader, reader_flow, callback, cookie)
+    ccall((:parsec_device_request_writeback_notify, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_data_copy_t}, Ptr{parsec_task_t}, Cint, Ptr{parsec_device_writeback_callback_t}, Ptr{Cvoid}), es, copy, reader, reader_flow, callback, cookie)
+end
+
 function parsec_device_data_copy_pin_value(copy)
     ccall((:parsec_device_data_copy_pin_value, libparsec), Ptr{parsec_data_copy_t}, (Ptr{parsec_data_copy_t},), copy)
 end
@@ -3165,6 +3023,20 @@ end
 function parsec_mca_device_dump_and_reset_statistics(parsec_context)
     ccall((:parsec_mca_device_dump_and_reset_statistics, libparsec), Cvoid, (Ptr{parsec_context_t},), parsec_context)
 end
+
+@cenum parsec_device_statistic_e::UInt32 begin
+    PARSEC_DEVICE_STAT_EXECUTED_TASKS = 0
+    PARSEC_DEVICE_STAT_TRANSFER_IN = 1
+    PARSEC_DEVICE_STAT_TRANSFER_OUT = 2
+    PARSEC_DEVICE_STAT_REQUIRED_IN = 3
+    PARSEC_DEVICE_STAT_REQUIRED_OUT = 4
+    PARSEC_DEVICE_STAT_TRANSFER_D2D = 5
+    PARSEC_DEVICE_STAT_EVICTIONS = 6
+    PARSEC_DEVICE_STAT_REJECTED_TASKS = 7
+    PARSEC_DEVICE_STAT_COUNT = 8
+end
+
+const parsec_device_statistic_t = parsec_device_statistic_e
 
 function parsec_devices_save_statistics(pstats)
     ccall((:parsec_devices_save_statistics, libparsec), Cvoid, (Ptr{Ptr{UInt64}},), pstats)
@@ -3404,6 +3276,10 @@ struct parsec_release_dep_fct_arg_t
     remote_deps::Ptr{parsec_remote_deps_s}
 end
 
+function parsec_release_task_to_mempool(es, this_task)
+    ccall((:parsec_release_task_to_mempool, libparsec), parsec_hook_return_t, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
+end
+
 function parsec_release_dep_fct(es, newcontext, oldcontext, dep, data, rank_src, rank_dst, vpid_dst, successor_repo, successor_repo_key, param)
     ccall((:parsec_release_dep_fct, libparsec), parsec_ontask_iterate_t, (Ptr{parsec_execution_stream_s}, Ptr{parsec_task_t}, Ptr{parsec_task_t}, Ptr{parsec_dep_t}, Ptr{parsec_dep_data_description_t}, Cint, Cint, Cint, Ptr{data_repo_t}, parsec_key_t, Ptr{Cvoid}), es, newcontext, oldcontext, dep, data, rank_src, rank_dst, vpid_dst, successor_repo, successor_repo_key, param)
 end
@@ -3440,6 +3316,272 @@ function parsec_set_my_execution_stream(es)
     ccall((:parsec_set_my_execution_stream, libparsec), Cvoid, (Ptr{parsec_execution_stream_t},), es)
 end
 
+function parsec_barrier_init(barrier, pthread_mutex_attr, count)
+    ccall((:parsec_barrier_init, libparsec), Cint, (Ptr{parsec_barrier_t}, Ptr{Cvoid}, Cuint), barrier, pthread_mutex_attr, count)
+end
+
+function parsec_barrier_wait(barrier)
+    ccall((:parsec_barrier_wait, libparsec), Cint, (Ptr{parsec_barrier_t},), barrier)
+end
+
+function parsec_barrier_destroy(barrier)
+    ccall((:parsec_barrier_destroy, libparsec), Cint, (Ptr{parsec_barrier_t},), barrier)
+end
+
+function __parsec_schedule(arg1, arg2, distance)
+    ccall((:__parsec_schedule, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, Int32), arg1, arg2, distance)
+end
+
+function __parsec_schedule_vp(arg1, arg2, distance)
+    ccall((:__parsec_schedule_vp, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{Ptr{parsec_task_t}}, Int32), arg1, arg2, distance)
+end
+
+function __parsec_schedule_flush_private(es)
+    ccall((:__parsec_schedule_flush_private, libparsec), Cint, (Ptr{parsec_execution_stream_t},), es)
+end
+
+function __parsec_reschedule(es, task)
+    ccall((:__parsec_reschedule, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, task)
+end
+
+function __parsec_context_wait(es)
+    ccall((:__parsec_context_wait, libparsec), Cint, (Ptr{parsec_execution_stream_t},), es)
+end
+
+function __parsec_execute(arg1, arg2)
+    ccall((:__parsec_execute, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), arg1, arg2)
+end
+
+function __parsec_complete_execution(es, task)
+    ccall((:__parsec_complete_execution, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, task)
+end
+
+function parsec_taskpool_update_runtime_nbtask(tp, nb_tasks)
+    ccall((:parsec_taskpool_update_runtime_nbtask, libparsec), Cint, (Ptr{parsec_taskpool_t}, Int32), tp, nb_tasks)
+end
+
+function parsec_taskpool_termination_detected(tp)
+    ccall((:parsec_taskpool_termination_detected, libparsec), Cvoid, (Ptr{parsec_taskpool_t},), tp)
+end
+
+function parsec_set_scheduler(parsec)
+    ccall((:parsec_set_scheduler, libparsec), Cint, (Ptr{parsec_context_t},), parsec)
+end
+
+function parsec_remove_scheduler(parsec)
+    ccall((:parsec_remove_scheduler, libparsec), Cvoid, (Ptr{parsec_context_t},), parsec)
+end
+
+mutable struct parsec_sched_module_s end
+
+function __parsec_get_next_task(es, distance)
+    ccall((:__parsec_get_next_task, libparsec), Ptr{parsec_task_t}, (Ptr{parsec_execution_stream_t}, Ptr{Cint}), es, distance)
+end
+
+function parsec_taskpool_nb_tasks_flush(es)
+    ccall((:parsec_taskpool_nb_tasks_flush, libparsec), Cvoid, (Ptr{parsec_execution_stream_t},), es)
+end
+
+function parsec_taskpool_nb_tasks_done(es, tp)
+    ccall((:parsec_taskpool_nb_tasks_done, libparsec), Cvoid, (Ptr{parsec_execution_stream_t}, Ptr{parsec_taskpool_t}), es, tp)
+end
+
+function parsec_taskpool_nb_tasks_added(es, tp)
+    ccall((:parsec_taskpool_nb_tasks_added, libparsec), Cvoid, (Ptr{parsec_execution_stream_t}, Ptr{parsec_taskpool_t}), es, tp)
+end
+
+function parsec_taskpool_nb_tasks_stop_deferring(es)
+    ccall((:parsec_taskpool_nb_tasks_stop_deferring, libparsec), Cvoid, (Ptr{parsec_execution_stream_t},), es)
+end
+
+function parsec_taskpool_nb_tasks_seen(es, tp)
+    ccall((:parsec_taskpool_nb_tasks_seen, libparsec), Int32, (Ptr{parsec_execution_stream_t}, Ptr{parsec_taskpool_t}), es, tp)
+end
+
+function parsec_release_task_to_mempool_update_nbtasks(es, this_task)
+    ccall((:parsec_release_task_to_mempool_update_nbtasks, libparsec), parsec_hook_return_t, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
+end
+
+function parsec_release_task_to_mempool_and_count_as_runtime_tasks(es, this_task)
+    ccall((:parsec_release_task_to_mempool_and_count_as_runtime_tasks, libparsec), parsec_hook_return_t, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
+end
+
+@cenum parsec_dtd_op_t::UInt32 begin
+    PARSEC_INPUT = 1048576
+    PARSEC_OUTPUT = 2097152
+    PARSEC_INOUT = 3145728
+    PARSEC_ATOMIC_WRITE = 6291456
+    PARSEC_SCRATCH = 8388608
+    PARSEC_VALUE = 9437184
+    PARSEC_REF = 10485760
+    PARSEC_GET_OP_TYPE = 15728640
+    PARSEC_NOT_A_FLOW = 8388608
+    PARSEC_AFFINITY = 65536
+    PARSEC_DONT_TRACK = 131072
+    PARSEC_PUSHOUT = 262144
+    PARSEC_PULLIN = 524288
+    PARSEC_PROFILE_INFO = 16777216
+    PARSEC_GET_OTHER_FLAG_INFO = 17760256
+    PARSEC_GET_REGION_INFO = 65535
+end
+
+@cenum parsec_dtd_size_t::Int32 begin
+    PASSED_BY_REF = -2
+    PARSEC_DTD_ARG_END = -1
+    PARSEC_DTD_EMPTY_FLAG = 0
+end
+
+struct parsec_dtd_param_t
+    op::parsec_dtd_op_t
+    size::Clong
+    profile_info::Ptr{Cchar}
+end
+
+# typedef int ( * parsec_advance_task_function_t ) ( parsec_device_gpu_module_t * gpu_device , parsec_gpu_task_t * gpu_task , parsec_gpu_exec_stream_t * gpu_stream )
+const parsec_advance_task_function_t = Ptr{Cvoid}
+
+struct parsec_dtd_task_class_s
+    super::parsec_task_class_t
+    ht_item::parsec_hash_table_item_t
+    mempool_owner::Ptr{parsec_thread_mempool_t}
+    local_task_mempool::parsec_mempool_t
+    remote_task_mempool::parsec_mempool_t
+    params_offset::Csize_t
+    value_block_size::Csize_t
+    rank_sent_to_storage_offset::Csize_t
+    rank_info_words::Cint
+    dep_datatype_index::Int8
+    dep_out_index::Int8
+    dep_in_index::Int8
+    count_of_params::Int8
+    ref_count::Cint
+    params::Ptr{parsec_dtd_param_t}
+    cpu_func_ptr::Ptr{parsec_hook_t}
+    gpu_func_ptr::parsec_advance_task_function_t
+    atomic_write_fence::Int8
+end
+
+const parsec_dtd_task_class_t = parsec_dtd_task_class_s
+
+function parsec_dtd_attach_arena_datatype(ctx, adt, id)
+    ccall((:parsec_dtd_attach_arena_datatype, libparsec), Cint, (Ptr{parsec_context_t}, Ptr{parsec_arena_datatype_t}, Ptr{Cint}), ctx, adt, id)
+end
+
+function parsec_dtd_detach_arena_datatype(ctx, id)
+    ccall((:parsec_dtd_detach_arena_datatype, libparsec), Ptr{parsec_arena_datatype_t}, (Ptr{parsec_context_t}, Cint), ctx, id)
+end
+
+function parsec_dtd_get_arena_datatype(ctx, id)
+    ccall((:parsec_dtd_get_arena_datatype, libparsec), Ptr{parsec_arena_datatype_t}, (Ptr{parsec_context_t}, Cint), ctx, id)
+end
+
+function parsec_dtd_free_arena_datatype(ctx, id)
+    ccall((:parsec_dtd_free_arena_datatype, libparsec), Cint, (Ptr{parsec_context_t}, Cint), ctx, id)
+end
+
+struct parsec_dtd_stream_window_s
+    inserted::UInt32
+    pad::NTuple{60, Cchar}
+end
+
+const parsec_dtd_stream_window_t = parsec_dtd_stream_window_s
+
+struct hook_info
+    hook::Ptr{parsec_hook_t}
+end
+
+struct parsec_dtd_taskpool_s
+    super::parsec_taskpool_t
+    mempool_owner::Ptr{parsec_thread_mempool_t}
+    enqueue_flag::Cint
+    task_id::Int32
+    task_window_size::Int32
+    task_threshold_size::Int32
+    total_tasks_to_be_exec::Cint
+    local_task_inserted::Int32
+    window_frames::Int32
+    stream_windows_stride::Int32
+    stream_windows_nb_vp::Int32
+    stream_windows::Ptr{parsec_dtd_stream_window_t}
+    stream_windows_alloc::Ptr{Cvoid}
+    task_class_lock::parsec_atomic_lock_t
+    new_tile_keys::Int64
+    new_tile_dc::parsec_data_collection_t
+    hash_table_bucket_mempool::Ptr{parsec_mempool_t}
+    task_hash_table::Ptr{parsec_hash_table_t}
+    function_h_table::Ptr{parsec_hash_table_t}
+    actual_hook::NTuple{25, hook_info}
+end
+
+const parsec_dtd_taskpool_t = parsec_dtd_taskpool_s
+
+# typedef parsec_hook_return_t ( parsec_dtd_funcptr_t ) ( parsec_execution_stream_t * , parsec_task_t * )
+const parsec_dtd_funcptr_t = Cvoid
+
+function parsec_dtd_tile_new(dtd_tp, rank)
+    ccall((:parsec_dtd_tile_new, libparsec), Ptr{parsec_dtd_tile_t}, (Ptr{parsec_taskpool_t}, Cint), dtd_tp, rank)
+end
+
+function parsec_dtd_get_dev_ptr(this_task, i)
+    ccall((:parsec_dtd_get_dev_ptr, libparsec), Ptr{Cvoid}, (Ptr{parsec_task_t}, Cint), this_task, i)
+end
+
+function parsec_dtd_task_values(this_task)
+    ccall((:parsec_dtd_task_values, libparsec), Ptr{Cvoid}, (Ptr{parsec_task_t},), this_task)
+end
+
+function parsec_dtd_task_flow_ptr(this_task, flow_index)
+    ccall((:parsec_dtd_task_flow_ptr, libparsec), Ptr{Cvoid}, (Ptr{parsec_task_t}, Cint), this_task, flow_index)
+end
+
+function parsec_insert_dtd_task(this_task)
+    ccall((:parsec_insert_dtd_task, libparsec), Cvoid, (Ptr{parsec_task_t},), this_task)
+end
+
+function parsec_dtd_data_collection_init(dc)
+    ccall((:parsec_dtd_data_collection_init, libparsec), Cvoid, (Ptr{parsec_data_collection_t},), dc)
+end
+
+function parsec_dtd_data_collection_fini(dc)
+    ccall((:parsec_dtd_data_collection_fini, libparsec), Cvoid, (Ptr{parsec_data_collection_t},), dc)
+end
+
+function parsec_dtd_taskpool_new()
+    ccall((:parsec_dtd_taskpool_new, libparsec), Ptr{parsec_taskpool_t}, ())
+end
+
+function parsec_dtd_data_flush(tp, tile)
+    ccall((:parsec_dtd_data_flush, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{parsec_dtd_tile_t}), tp, tile)
+end
+
+function parsec_dtd_data_flush_all(tp, dc)
+    ccall((:parsec_dtd_data_flush_all, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{parsec_data_collection_t}), tp, dc)
+end
+
+function parsec_dtd_get_taskpool(this_task)
+    ccall((:parsec_dtd_get_taskpool, libparsec), Ptr{parsec_taskpool_t}, (Ptr{parsec_task_t},), this_task)
+end
+
+function parsec_dtd_dequeue_taskpool(tp)
+    ccall((:parsec_dtd_dequeue_taskpool, libparsec), Cint, (Ptr{parsec_taskpool_t},), tp)
+end
+
+function parsec_dtd_create_task_classv(name, nb_params, params)
+    ccall((:parsec_dtd_create_task_classv, libparsec), Ptr{parsec_dtd_task_class_t}, (Ptr{Cchar}, Cint, Ptr{parsec_dtd_param_t}), name, nb_params, params)
+end
+
+function parsec_dtd_task_class_release(tp, tc)
+    ccall((:parsec_dtd_task_class_release, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Ptr{parsec_task_class_t}), tp, tc)
+end
+
+function parsec_dtd_task_class_add_chore(tp, tc, device_type, _function)
+    ccall((:parsec_dtd_task_class_add_chore, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{parsec_task_class_t}, Cint, Ptr{Cvoid}), tp, tc, device_type, _function)
+end
+
+function parsec_dtd_register_task_class(tp, key, value)
+    ccall((:parsec_dtd_register_task_class, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, UInt64, Ptr{parsec_task_class_t}), tp, key, value)
+end
+
 @cenum parsec_matrix_type_e::UInt32 begin
     PARSEC_MATRIX_BYTE = 0
     PARSEC_MATRIX_INTEGER = 1
@@ -3466,7 +3608,7 @@ function parsec_translate_matrix_type(mt, dt)
     ccall((:parsec_translate_matrix_type, libparsec), Cint, (parsec_matrix_type_t, Ptr{parsec_datatype_t}), mt, dt)
 end
 
-@cenum var"##Ctag#283"::UInt32 begin
+@cenum var"##Ctag#292"::UInt32 begin
     parsec_matrix_type = 1
     parsec_matrix_block_cyclic_type = 2
     parsec_matrix_sym_block_cyclic_type = 4
@@ -3652,7 +3794,7 @@ end
     matrix_UpperLower = 123
 end
 
-@cenum var"##Ctag#284"::UInt32 begin
+@cenum var"##Ctag#293"::UInt32 begin
     parsec_tiled_matrix_dc_type = 1
     two_dim_block_cyclic_type = 2
     sym_two_dim_block_cyclic_type = 4
@@ -3816,164 +3958,1433 @@ function parsec_hash_datadist_set_data(d, actual_data, key, vpid, rank, size)
     ccall((:parsec_hash_datadist_set_data, libparsec), Cvoid, (Ptr{parsec_hash_datadist_t}, Ptr{Cvoid}, UInt32, Cint, Cint, UInt32), d, actual_data, key, vpid, rank, size)
 end
 
-function remote_deps_allocate(lifo)
-    ccall((:remote_deps_allocate, libparsec), Ptr{parsec_remote_deps_t}, (Ptr{parsec_lifo_t},), lifo)
+struct parsec_matrix_sbc_s
+    super::parsec_tiled_matrix_t
+    mat::Ptr{Cvoid}
+    uplo::parsec_matrix_uplo_t
+    r::UInt16
+    diag_patterns::UInt16
+    extended::UInt8
 end
 
-@cenum dep_cmd_action_t::Int32 begin
-    DEP_ACTIVATE = -1
-    DEP_NEW_TASKPOOL = 0
-    DEP_MEMCPY = 1
-    DEP_MEMCPY_RESHAPE = 2
-    DEP_RELEASE = 3
-    DEP_DTD_DELAYED_RELEASE = 4
-    DEP_PUT_DATA = 5
-    DEP_GET_DATA = 6
-    DEP_CTL = 7
-    DEP_LAST = 8
+const parsec_matrix_sbc_t = parsec_matrix_sbc_s
+
+function parsec_matrix_sbc_init(dc, mtype, myrank, mb, nb, lm, ln, i, j, m, n, nodes, r, uplo)
+    ccall((:parsec_matrix_sbc_init, libparsec), Cint, (Ptr{parsec_matrix_sbc_t}, parsec_matrix_type_t, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, parsec_matrix_uplo_t), dc, mtype, myrank, mb, nb, lm, ln, i, j, m, n, nodes, r, uplo)
 end
 
-struct dep_cmd_u
-    data::NTuple{104, UInt8}
+struct subtile_desc_s
+    super::parsec_tiled_matrix_t
+    mat::Ptr{Cvoid}
+    vpid::Cint
 end
 
-function Base.getproperty(x::Ptr{dep_cmd_u}, f::Symbol)
-    f === :activate && return Ptr{var"##Ctag#591"}(x + 0)
-    f === :release && return Ptr{var"##Ctag#592"}(x + 0)
-    f === :ctl && return Ptr{var"##Ctag#593"}(x + 0)
-    f === :new_taskpool && return Ptr{var"##Ctag#594"}(x + 0)
-    f === :memcpy && return Ptr{var"##Ctag#595"}(x + 0)
-    f === :memcpy_reshape && return Ptr{var"##Ctag#596"}(x + 0)
+const subtile_desc_t = subtile_desc_s
+
+function subtile_desc_create(tdesc, mt, nt, mb, nb, i, j, m, n)
+    ccall((:subtile_desc_create, libparsec), Ptr{subtile_desc_t}, (Ptr{parsec_tiled_matrix_t}, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint), tdesc, mt, nt, mb, nb, i, j, m, n)
+end
+
+struct parsec_matrix_sym_block_cyclic_band_s
+    super::parsec_tiled_matrix_t
+    band::parsec_matrix_block_cyclic_t
+    off_band::parsec_matrix_sym_block_cyclic_t
+    band_size::Cuint
+end
+
+const parsec_matrix_sym_block_cyclic_band_t = parsec_matrix_sym_block_cyclic_band_s
+
+function parsec_matrix_sym_block_cyclic_band_init(desc, nodes, myrank, band_size)
+    ccall((:parsec_matrix_sym_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_sym_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
+end
+
+const sym_two_dim_block_cyclic_band_t = parsec_matrix_sym_block_cyclic_band_t
+
+function sym_two_dim_block_cyclic_band_init(desc, nodes, myrank, band_size)
+    ccall((:sym_two_dim_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_sym_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
+end
+
+struct parsec_matrix_block_cyclic_band_s
+    super::parsec_tiled_matrix_t
+    band::parsec_matrix_block_cyclic_t
+    off_band::parsec_matrix_block_cyclic_t
+    band_size::Cuint
+end
+
+const parsec_matrix_block_cyclic_band_t = parsec_matrix_block_cyclic_band_s
+
+function parsec_matrix_block_cyclic_band_init(desc, nodes, myrank, band_size)
+    ccall((:parsec_matrix_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
+end
+
+const two_dim_block_cyclic_band_t = parsec_matrix_block_cyclic_band_t
+
+function two_dim_block_cyclic_band_init(desc, nodes, myrank, band_size)
+    ccall((:two_dim_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
+end
+
+struct parsec_two_dim_td_table_elem_s
+    rank::UInt32
+    vpid::Int32
+    pos::Int32
+    data::Ptr{Cvoid}
+end
+
+const parsec_two_dim_td_table_elem_t = parsec_two_dim_td_table_elem_s
+
+struct parsec_two_dim_td_table_s
+    nbelem::Cint
+    elems::NTuple{1, parsec_two_dim_td_table_elem_t}
+end
+
+const parsec_two_dim_td_table_t = parsec_two_dim_td_table_s
+
+struct parsec_matrix_tabular_s
+    super::parsec_tiled_matrix_t
+    user_table::Cint
+    tiles_table::Ptr{parsec_two_dim_td_table_t}
+end
+
+const parsec_matrix_tabular_t = parsec_matrix_tabular_s
+
+function parsec_matrix_tabular_init(dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
+    ccall((:parsec_matrix_tabular_init, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, parsec_matrix_type_t, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Ptr{parsec_two_dim_td_table_t}), dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
+end
+
+function parsec_matrix_tabular_destroy(tdc)
+    ccall((:parsec_matrix_tabular_destroy, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t},), tdc)
+end
+
+function parsec_matrix_tabular_set_table(dc, table)
+    ccall((:parsec_matrix_tabular_set_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
+end
+
+function parsec_matrix_tabular_set_user_table(dc, table)
+    ccall((:parsec_matrix_tabular_set_user_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
+end
+
+function parsec_matrix_tabular_set_random_table(dc, seed)
+    ccall((:parsec_matrix_tabular_set_random_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Cuint), dc, seed)
+end
+
+function parsec_matrix_tabular_clone_table_structure(Src, Dst)
+    ccall((:parsec_matrix_tabular_clone_table_structure, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_matrix_tabular_t}), Src, Dst)
+end
+
+const two_dim_td_table_elem_t = parsec_two_dim_td_table_elem_t
+
+const two_dim_td_table_t = parsec_two_dim_td_table_t
+
+const two_dim_tabular_t = parsec_matrix_tabular_t
+
+function two_dim_tabular_init(dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
+    ccall((:two_dim_tabular_init, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, parsec_matrix_type_t, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Ptr{parsec_two_dim_td_table_t}), dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
+end
+
+function two_dim_tabular_destroy(tdc)
+    ccall((:two_dim_tabular_destroy, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t},), tdc)
+end
+
+function two_dim_tabular_set_table(dc, table)
+    ccall((:two_dim_tabular_set_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
+end
+
+function two_dim_tabular_set_user_table(dc, table)
+    ccall((:two_dim_tabular_set_user_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
+end
+
+function two_dim_tabular_set_random_table(dc, seed)
+    ccall((:two_dim_tabular_set_random_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Cuint), dc, seed)
+end
+
+function two_dim_td_table_clone_table_structure(Src, Dst)
+    ccall((:two_dim_td_table_clone_table_structure, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_matrix_tabular_t}), Src, Dst)
+end
+
+@cenum parsec_vector_two_dim_cyclic_distrib_t::UInt32 begin
+    PARSEC_VECTOR_DISTRIB_ROW = 0
+    PARSEC_VECTOR_DISTRIB_COL = 1
+    PARSEC_VECTOR_DISTRIB_DIAG = 2
+end
+
+struct parsec_vector_two_dim_cyclic_t_s
+    super::parsec_tiled_matrix_t
+    grid::parsec_grid_2Dcyclic_t
+    distrib::parsec_vector_two_dim_cyclic_distrib_t
+    lcm::Cint
+    mat::Ptr{Cvoid}
+end
+
+const parsec_vector_two_dim_cyclic_t = parsec_vector_two_dim_cyclic_t_s
+
+function parsec_vector_two_dim_cyclic_init(vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
+    ccall((:parsec_vector_two_dim_cyclic_init, libparsec), Cvoid, (Ptr{parsec_vector_two_dim_cyclic_t}, parsec_matrix_type_t, parsec_vector_two_dim_cyclic_distrib_t, Cint, Cint, Cint, Cint, Cint, Cint, Cint), vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
+end
+
+@cenum vector_distrib::UInt32 begin
+    matrix_VectorRow = 0
+    matrix_VectorCol = 1
+    matrix_VectorDiag = 2
+end
+
+const vector_distrib_t = vector_distrib
+
+const vector_two_dim_cyclic_t = parsec_vector_two_dim_cyclic_t
+
+function vector_two_dim_cyclic_init(vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
+    ccall((:vector_two_dim_cyclic_init, libparsec), Cvoid, (Ptr{parsec_vector_two_dim_cyclic_t}, parsec_matrix_type_t, parsec_vector_two_dim_cyclic_distrib_t, Cint, Cint, Cint, Cint, Cint, Cint, Cint), vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
+end
+
+# typedef int ( * parsec_datatype_module_size_fn_t ) ( parsec_datatype_t type , int * size )
+const parsec_datatype_module_size_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_extent_fn_t ) ( parsec_datatype_t type , ptrdiff_t * lb , ptrdiff_t * extent )
+const parsec_datatype_module_extent_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_true_extent_fn_t ) ( parsec_datatype_t type , ptrdiff_t * true_lb , ptrdiff_t * true_extent )
+const parsec_datatype_module_true_extent_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_free_fn_t ) ( parsec_datatype_t * type )
+const parsec_datatype_module_free_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_contiguous_fn_t ) ( int count , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_contiguous_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_vector_fn_t ) ( int count , int blocklength , int stride , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_vector_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_hvector_fn_t ) ( int count , int blocklength , ptrdiff_t stride , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_hvector_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_indexed_fn_t ) ( int count , const int array_of_blocklengths [ ] , const int array_of_displacements [ ] , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_indexed_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_indexed_block_fn_t ) ( int count , int blocklength , const int array_of_displacements [ ] , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_indexed_block_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_struct_fn_t ) ( int count , const int array_of_blocklengths [ ] , const ptrdiff_t array_of_displacements [ ] , const parsec_datatype_t array_of_types [ ] , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_struct_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_create_resized_fn_t ) ( parsec_datatype_t oldtype , ptrdiff_t lb , ptrdiff_t extent , parsec_datatype_t * newtype )
+const parsec_datatype_module_create_resized_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_contiguous_fn_t ) ( parsec_datatype_t type )
+const parsec_datatype_module_contiguous_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_datatype_module_contiguous_in_order_fn_t ) ( parsec_datatype_t type )
+const parsec_datatype_module_contiguous_in_order_fn_t = Ptr{Cvoid}
+
+struct parsec_datatype_module_s
+    size::parsec_datatype_module_size_fn_t
+    extent::parsec_datatype_module_extent_fn_t
+    free::parsec_datatype_module_free_fn_t
+    create_contiguous::parsec_datatype_module_create_contiguous_fn_t
+    create_vector::parsec_datatype_module_create_vector_fn_t
+    create_hvector::parsec_datatype_module_create_hvector_fn_t
+    create_indexed::parsec_datatype_module_create_indexed_fn_t
+    create_indexed_block::parsec_datatype_module_create_indexed_block_fn_t
+    create_struct::parsec_datatype_module_create_struct_fn_t
+    create_resized::parsec_datatype_module_create_resized_fn_t
+    contiguous::parsec_datatype_module_contiguous_fn_t
+    contiguous_in_order::parsec_datatype_module_contiguous_in_order_fn_t
+    true_extent::parsec_datatype_module_true_extent_fn_t
+end
+
+const parsec_datatype_module_t = parsec_datatype_module_s
+
+function parsec_datatype_module_install(_module)
+    ccall((:parsec_datatype_module_install, libparsec), Cint, (Ptr{parsec_datatype_module_t},), _module)
+end
+
+function parsec_datatype_module_uninstall()
+    ccall((:parsec_datatype_module_uninstall, libparsec), Cint, ())
+end
+
+struct parsec_profiling_shmem_s
+    nb_xml_pages::Cint
+    nb_node_pages::Cint
+    nb_vp_pages::Cint
+    nb_eu_pages::Cint
+    nb_vp::Cint
+    nb_eu::Cint
+    first_node::Cint
+    first_vp::Cint
+    first_eu::Cint
+    xml_sz::Csize_t
+    header::Ptr{Cchar}
+    shm_fd::Cint
+    shmem_name::Ptr{Cchar}
+    buffer::Ptr{Cvoid}
+    nb_pages::Cint
+end
+
+const parsec_profiling_shmem_t = parsec_profiling_shmem_s
+
+@cenum parsec_profiling_datatype_t::UInt32 begin
+    PROPERTIES_INT32 = 0
+    PROPERTIES_INT64 = 1
+    PROPERTIES_FLOAT = 2
+    PROPERTIES_DOUBLE = 3
+    PROPERTIES_ULONGLONG = 4
+    PROPERTIES_QUAD = 5
+    PROPERTIES_UNKNOWN = 6
+end
+
+struct var"##Ctag#804"
+    data::NTuple{8, UInt8}
+end
+
+function Base.getproperty(x::Ptr{var"##Ctag#804"}, f::Symbol)
+    f === :inline_func_int32 && return Ptr{parsec_expr_op_int32_inline_func_t}(x + 0)
+    f === :inline_func_int64 && return Ptr{parsec_expr_op_int64_inline_func_t}(x + 0)
+    f === :inline_func_float && return Ptr{parsec_expr_op_float_inline_func_t}(x + 0)
+    f === :inline_func_double && return Ptr{parsec_expr_op_double_inline_func_t}(x + 0)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::dep_cmd_u, f::Symbol)
-    r = Ref{dep_cmd_u}(x)
-    ptr = Base.unsafe_convert(Ptr{dep_cmd_u}, r)
+function Base.getproperty(x::var"##Ctag#804", f::Symbol)
+    r = Ref{var"##Ctag#804"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#804"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{dep_cmd_u}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#804"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::dep_cmd_u, private::Bool = false)
-    (:activate, :release, :ctl, :new_taskpool, :memcpy, :memcpy_reshape, if private
+function Base.propertynames(x::var"##Ctag#804", private::Bool = false)
+    (:inline_func_int32, :inline_func_int64, :inline_func_float, :inline_func_double, if private
             fieldnames(typeof(x))
         else
             ()
         end...)
 end
 
-const dep_cmd_t = dep_cmd_u
-
-struct dep_cmd_item_s
-    data::NTuple{208, UInt8}
+struct parsec_property_function_s
+    data::NTuple{24, UInt8}
 end
 
-function Base.getproperty(x::Ptr{dep_cmd_item_s}, f::Symbol)
-    f === :super && return Ptr{parsec_list_item_t}(x + 0)
-    f === :pos_list && return Ptr{parsec_list_item_t}(x + 48)
-    f === :action && return Ptr{dep_cmd_action_t}(x + 96)
-    f === :priority && return Ptr{Cint}(x + 100)
-    f === :cmd && return Ptr{dep_cmd_t}(x + 104)
+function Base.getproperty(x::Ptr{parsec_property_function_s}, f::Symbol)
+    f === :offset && return Ptr{Csize_t}(x + 0)
+    f === :type && return Ptr{parsec_profiling_datatype_t}(x + 8)
+    f === :func && return Ptr{var"##Ctag#804"}(x + 16)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::dep_cmd_item_s, f::Symbol)
-    r = Ref{dep_cmd_item_s}(x)
-    ptr = Base.unsafe_convert(Ptr{dep_cmd_item_s}, r)
+function Base.getproperty(x::parsec_property_function_s, f::Symbol)
+    r = Ref{parsec_property_function_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_property_function_s}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{dep_cmd_item_s}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{parsec_property_function_s}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::dep_cmd_item_s, private::Bool = false)
-    (:super, :pos_list, :action, :priority, :cmd, if private
+function Base.propertynames(x::parsec_property_function_s, private::Bool = false)
+    (:offset, :type, :func, if private
             fieldnames(typeof(x))
         else
             ()
         end...)
 end
 
-const dep_cmd_item_t = dep_cmd_item_s
+const parsec_property_function_t = parsec_property_function_s
 
-function parsec_bindthread(cpu, ht)
-    ccall((:parsec_bindthread, libparsec), Cint, (Cint, Cint), cpu, ht)
+@cenum parsec_profiling_index_t::Int32 begin
+    PROFILING_UNINITIALIZED = -1
+    PROFILING_PER_NODE = 0
+    PROFILING_PER_VP = 1
+    PROFILING_PER_EU = 2
+    PROFILING_MAX_IDX = 3
 end
 
-function parsec_bindthread_mask(cpuset)
-    ccall((:parsec_bindthread_mask, libparsec), Cint, (hwloc_cpuset_t,), cpuset)
+struct parsec_profiling_property_s
+    data::NTuple{72, UInt8}
 end
 
-const parsec_dequeue_t = parsec_list_t
-
-function parsec_dequeue_is_empty(dequeue)
-    ccall((:parsec_dequeue_is_empty, libparsec), Cint, (Ptr{parsec_dequeue_t},), dequeue)
+function Base.getproperty(x::Ptr{parsec_profiling_property_s}, f::Symbol)
+    f === :super && return Ptr{parsec_hash_table_item_t}(x + 0)
+    f === :type && return Ptr{parsec_profiling_index_t}(x + 24)
+    f === :accumulate && return Ptr{Cint}(x + 28)
+    f === :event && return Ptr{PARSEC_PINS_FLAG}(x + 32)
+    f === :freq && return Ptr{Cint}(x + 36)
+    f === :counter && return Ptr{Cint}(x + 40)
+    f === :state && return Ptr{Cint}(x + 44)
+    f === :func && return Ptr{parsec_property_function_t}(x + 48)
+    return getfield(x, f)
 end
 
-function parsec_dequeue_pop_back(dequeue)
-    ccall((:parsec_dequeue_pop_back, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+function Base.getproperty(x::parsec_profiling_property_s, f::Symbol)
+    r = Ref{parsec_profiling_property_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_profiling_property_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
 end
 
-function parsec_dequeue_try_pop_back(dequeue)
-    ccall((:parsec_dequeue_try_pop_back, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+function Base.setproperty!(x::Ptr{parsec_profiling_property_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
 end
 
-function parsec_dequeue_pop_front(dequeue)
-    ccall((:parsec_dequeue_pop_front, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+function Base.propertynames(x::parsec_profiling_property_s, private::Bool = false)
+    (:super, :type, :accumulate, :event, :freq, :counter, :state, :func, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
 end
 
-function parsec_dequeue_try_pop_front(dequeue)
-    ccall((:parsec_dequeue_try_pop_front, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+const parsec_profiling_property_t = parsec_profiling_property_s
+
+struct parsec_profiling_task_class_s
+    super::parsec_hash_table_item_t
+    properties::parsec_hash_table_t
 end
 
-function parsec_dequeue_push_back(dequeue, item)
-    ccall((:parsec_dequeue_push_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+const parsec_profiling_task_class_t = parsec_profiling_task_class_s
+
+struct parsec_profiling_namespace_s
+    super::parsec_hash_table_item_t
+    task_classes::parsec_hash_table_t
 end
 
-function parsec_dequeue_push_front(dequeue, item)
-    ccall((:parsec_dequeue_push_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+const parsec_profiling_namespace_t = parsec_profiling_namespace_s
+
+# typedef parsec_hash_table_item_t * ( * create_bucket_fn ) ( char * )
+const create_bucket_fn = Ptr{Cvoid}
+
+struct parsec_profiling_node_s
+    parent::Ptr{Cvoid} # parent::Ptr{parsec_profiling_node_t}
+    left::Ptr{Cvoid} # left::Ptr{parsec_profiling_node_t}
+    right::Ptr{Cvoid} # right::Ptr{parsec_profiling_node_t}
+    next_sibling::Ptr{Cvoid} # next_sibling::Ptr{parsec_profiling_node_t}
+    depth::Cint
+    wildcard::Cint
+    str::Ptr{Cchar}
+    bucket::Ptr{parsec_hash_table_item_t}
+    ht::Ptr{parsec_hash_table_t}
+    new_bucket::create_bucket_fn
 end
 
-function parsec_dequeue_chain_front(dequeue, items)
-    ccall((:parsec_dequeue_chain_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+function Base.getproperty(x::parsec_profiling_node_s, f::Symbol)
+    f === :parent && return Ptr{parsec_profiling_node_t}(getfield(x, f))
+    f === :left && return Ptr{parsec_profiling_node_t}(getfield(x, f))
+    f === :right && return Ptr{parsec_profiling_node_t}(getfield(x, f))
+    f === :next_sibling && return Ptr{parsec_profiling_node_t}(getfield(x, f))
+    return getfield(x, f)
 end
 
-function parsec_dequeue_chain_back(dequeue, items)
-    ccall((:parsec_dequeue_chain_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+const parsec_profiling_node_t = parsec_profiling_node_s
+
+struct parsec_profiling_tree_s
+    root::Ptr{parsec_profiling_node_t}
+    depth::Cint
+    first_nodes::Ptr{Ptr{parsec_profiling_node_t}}
 end
 
-function parsec_dequeue_nolock_is_empty(dequeue)
-    ccall((:parsec_dequeue_nolock_is_empty, libparsec), Cint, (Ptr{parsec_dequeue_t},), dequeue)
+const parsec_profiling_tree_t = parsec_profiling_tree_s
+
+struct parsec_profiling_dictionary_s
+    properties::parsec_hash_table_t
+    version::Cint
+    running::Cint
+    context::Ptr{parsec_context_t}
+    tree::Ptr{parsec_profiling_tree_t}
+    shmem::Ptr{parsec_profiling_shmem_t}
 end
 
-function parsec_dequeue_nolock_pop_front(dequeue)
-    ccall((:parsec_dequeue_nolock_pop_front, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+const parsec_profiling_dictionary_t = parsec_profiling_dictionary_s
+
+function parsec_profiling_dictionary_init(master_context, num_modules, modules)
+    ccall((:parsec_profiling_dictionary_init, libparsec), Cint, (Ptr{parsec_context_t}, Cint, Ptr{Ptr{parsec_pins_module_t}}), master_context, num_modules, modules)
 end
 
-function parsec_dequeue_nolock_pop_back(dequeue)
-    ccall((:parsec_dequeue_nolock_pop_back, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+function parsec_profiling_dictionary_free()
+    ccall((:parsec_profiling_dictionary_free, libparsec), Cint, ())
 end
 
-function parsec_dequeue_nolock_push_front(dequeue, item)
-    ccall((:parsec_dequeue_nolock_push_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+function parsec_profiling_find_profiling_task_class(ns_name, tc_name)
+    ccall((:parsec_profiling_find_profiling_task_class, libparsec), Ptr{parsec_profiling_task_class_t}, (Ptr{Cchar}, Ptr{Cchar}), ns_name, tc_name)
 end
 
-function parsec_dequeue_nolock_push_back(dequeue, item)
-    ccall((:parsec_dequeue_nolock_push_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+function parsec_profiling_find_property(tc, pr)
+    ccall((:parsec_profiling_find_property, libparsec), Ptr{parsec_profiling_property_t}, (Ptr{parsec_profiling_task_class_t}, Ptr{Cchar}), tc, pr)
 end
 
-function parsec_dequeue_nolock_chain_front(dequeue, items)
-    ccall((:parsec_dequeue_nolock_chain_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+function parsec_profiling_add_taskpool_properties(h)
+    ccall((:parsec_profiling_add_taskpool_properties, libparsec), Cint, (Ptr{parsec_taskpool_t},), h)
 end
 
-function parsec_dequeue_nolock_chain_back(dequeue, items)
-    ccall((:parsec_dequeue_nolock_chain_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+function parsec_profiling_register_property(func, namespace, task_class, property, who, accumulative)
+    ccall((:parsec_profiling_register_property, libparsec), Cint, (Ptr{parsec_property_function_t}, Ptr{Cchar}, Ptr{Cchar}, Ptr{Cchar}, parsec_profiling_index_t, Cint), func, namespace, task_class, property, who, accumulative)
+end
+
+function parsec_profiling_evaluate_property(item, cb_data)
+    ccall((:parsec_profiling_evaluate_property, libparsec), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), item, cb_data)
+end
+
+# typedef void ( * parsec_hbbuffer_parent_push_fct_t ) ( void * store , parsec_list_item_t * elt , int32_t distance )
+const parsec_hbbuffer_parent_push_fct_t = Ptr{Cvoid}
+
+struct parsec_hbbuffer_s
+    size::Csize_t
+    ideal_fill::Csize_t
+    assoc_core_num::Cuint
+    parent_store::Ptr{Cvoid}
+    parent_push_fct::parsec_hbbuffer_parent_push_fct_t
+    items::NTuple{1, Ptr{parsec_list_item_t}}
+end
+
+const parsec_hbbuffer_t = parsec_hbbuffer_s
+
+function parsec_hbbuffer_new(size, ideal_fill, parent_push_fct, parent_store)
+    ccall((:parsec_hbbuffer_new, libparsec), Ptr{parsec_hbbuffer_t}, (Csize_t, Csize_t, parsec_hbbuffer_parent_push_fct_t, Ptr{Cvoid}), size, ideal_fill, parent_push_fct, parent_store)
+end
+
+function parsec_hbbuffer_destruct(b)
+    ccall((:parsec_hbbuffer_destruct, libparsec), Cvoid, (Ptr{parsec_hbbuffer_t},), b)
+end
+
+function parsec_hbbuffer_push_all(b, elt, distance)
+    ccall((:parsec_hbbuffer_push_all, libparsec), Cvoid, (Ptr{parsec_hbbuffer_t}, Ptr{parsec_list_item_t}, Int32), b, elt, distance)
+end
+
+function parsec_hbbuffer_push_all_by_priority(b, list, distance)
+    ccall((:parsec_hbbuffer_push_all_by_priority, libparsec), Cvoid, (Ptr{parsec_hbbuffer_t}, Ptr{parsec_list_item_t}, Int32), b, list, distance)
+end
+
+function parsec_hbbuffer_is_empty(b)
+    ccall((:parsec_hbbuffer_is_empty, libparsec), Cint, (Ptr{parsec_hbbuffer_t},), b)
+end
+
+function parsec_hbbuffer_pop_best(b, priority_offset)
+    ccall((:parsec_hbbuffer_pop_best, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_hbbuffer_t}, off_t), b, priority_offset)
+end
+
+function parsec_hbbuffer_approx_occupency(b)
+    ccall((:parsec_hbbuffer_approx_occupency, libparsec), Clonglong, (Ptr{parsec_hbbuffer_t},), b)
+end
+
+function parsec_dtd__insertion_flags(flags)
+    ccall((:parsec_dtd__insertion_flags, libparsec), Cint, (Cint,), flags)
+end
+
+struct parsec_obj_freelist_s
+    super::parsec_obj_allocator_t
+    lifo::Ptr{parsec_lifo_t}
+    elt_size::Csize_t
+    nb_elt::Int32
+end
+
+const parsec_obj_freelist_t = parsec_obj_freelist_s
+
+function parsec_obj_freelist_construct(freelist, elt_size)
+    ccall((:parsec_obj_freelist_construct, libparsec), Cint, (Ptr{parsec_obj_freelist_t}, Csize_t), freelist, elt_size)
+end
+
+struct parsec_dtd_task_param_s
+    arg_size::Cint
+    op_type::parsec_dtd_op_t
+    pointer_to_tile::Ptr{Cvoid}
+end
+
+const parsec_dtd_task_param_t = parsec_dtd_task_param_s
+
+struct parsec_dtd_dep_info_s
+    flow_index::UInt8
+    task::Ptr{parsec_dtd_task_t}
+end
+
+const parsec_dtd_dep_info_t = parsec_dtd_dep_info_s
+
+struct parsec_dtd_flow_info_s
+    arena_index::Int16
+    op_type::Cint
+    flags::Cint
+    tile::Ptr{parsec_dtd_tile_t}
+end
+
+const parsec_dtd_flow_info_t = parsec_dtd_flow_info_s
+
+struct parsec_dtd_task_flow_s
+    parent::parsec_dtd_dep_info_t
+    desc::parsec_dtd_dep_info_t
+    flow::parsec_dtd_flow_info_t
+    rank_sent_to::Ptr{UInt32}
+end
+
+const parsec_dtd_task_flow_t = parsec_dtd_task_flow_s
+
+struct parsec_heap_s
+    top::Ptr{parsec_list_item_t}
+    size::Csize_t
+    comp_offset::Csize_t
+    seq_offset::Csize_t
+    next_seq::UInt64
+end
+
+const parsec_binheap_t = parsec_heap_s
+
+function parsec_heap_init(heap, comp_offset, seq_offset)
+    ccall((:parsec_heap_init, libparsec), Cvoid, (Ptr{parsec_binheap_t}, Csize_t, Csize_t), heap, comp_offset, seq_offset)
+end
+
+function parsec_heap_fini(heap)
+    ccall((:parsec_heap_fini, libparsec), Cvoid, (Ptr{parsec_binheap_t},), heap)
+end
+
+function parsec_heap_is_empty(heap)
+    ccall((:parsec_heap_is_empty, libparsec), Cint, (Ptr{parsec_binheap_t},), heap)
+end
+
+function parsec_heap_size(heap)
+    ccall((:parsec_heap_size, libparsec), Csize_t, (Ptr{parsec_binheap_t},), heap)
+end
+
+function parsec_heap_peek(heap)
+    ccall((:parsec_heap_peek, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_binheap_t},), heap)
+end
+
+function parsec_heap_push(heap, item)
+    ccall((:parsec_heap_push, libparsec), Cint, (Ptr{parsec_binheap_t}, Ptr{parsec_list_item_t}), heap, item)
+end
+
+function parsec_heap_pop(heap)
+    ccall((:parsec_heap_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_binheap_t},), heap)
+end
+
+function parsec_heap_push_chain(heap, chain)
+    ccall((:parsec_heap_push_chain, libparsec), Cint, (Ptr{parsec_binheap_t}, Ptr{parsec_list_item_t}), heap, chain)
+end
+
+function parsec_obj_freelist_destruct(freelist)
+    ccall((:parsec_obj_freelist_destruct, libparsec), Int32, (Ptr{parsec_obj_freelist_t},), freelist)
+end
+
+# typedef int ( * parsec_complete_stage_function_t ) ( parsec_device_gpu_module_t * gpu_device , parsec_gpu_task_t * * gpu_task , parsec_gpu_exec_stream_t * gpu_stream )
+const parsec_complete_stage_function_t = Ptr{Cvoid}
+
+# typedef int ( parsec_stage_in_function_t ) ( parsec_gpu_task_t * gtask , uint32_t flow_mask , parsec_gpu_exec_stream_t * gpu_stream )
+const parsec_stage_in_function_t = Cvoid
+
+# typedef int ( parsec_stage_out_function_t ) ( parsec_gpu_task_t * gtask , uint32_t flow_mask , parsec_gpu_exec_stream_t * gpu_stream )
+const parsec_stage_out_function_t = Cvoid
+
+struct parsec_gpu_task_s
+    data::NTuple{160, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_gpu_task_s}, f::Symbol)
+    f === :list_item && return Ptr{parsec_list_item_t}(x + 0)
+    f === :priority && return Ptr{Int32}(x + 48)
+    f === :heap_seq && return Ptr{UInt64}(x + 56)
+    f === :task_type && return Ptr{UInt16}(x + 64)
+    f === :pushout && return Ptr{UInt32}(x + 68)
+    f === :data_out_readers && return Ptr{UInt32}(x + 72)
+    f === :data_out_writers && return Ptr{UInt32}(x + 76)
+    f === :last_status && return Ptr{Int32}(x + 80)
+    f === :again_count && return Ptr{Int32}(x + 84)
+    f === :submit && return Ptr{parsec_advance_task_function_t}(x + 88)
+    f === :complete_stage && return Ptr{parsec_complete_stage_function_t}(x + 96)
+    f === :stage_in && return Ptr{Ptr{parsec_stage_in_function_t}}(x + 104)
+    f === :stage_out && return Ptr{Ptr{parsec_stage_out_function_t}}(x + 112)
+    f === :ec && return Ptr{Ptr{parsec_task_t}}(x + 120)
+    f === :last_data_check_epoch && return Ptr{UInt64}(x + 128)
+    f === :nb_flows && return Ptr{UInt32}(x + 136)
+    f === :flow_info && return Ptr{Ptr{parsec_gpu_flow_info_t}}(x + 144)
+    f === :kept_data && return Ptr{Ptr{parsec_data_t}}(x + 152)
+    f === :copy && return Ptr{Ptr{parsec_data_copy_t}}(x + 120)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_gpu_task_s, f::Symbol)
+    r = Ref{parsec_gpu_task_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_gpu_task_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_gpu_task_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_gpu_task_s, private::Bool = false)
+    (:list_item, :priority, :heap_seq, :task_type, :pushout, :data_out_readers, :data_out_writers, :last_status, :again_count, :submit, :complete_stage, :stage_in, :stage_out, :ec, :last_data_check_epoch, :nb_flows, :flow_info, :kept_data, :copy, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const parsec_gpu_task_t = parsec_gpu_task_s
+
+struct parsec_gpu_workspace_s
+    workspace::NTuple{2, Ptr{Cvoid}}
+    stack_head::Cint
+    total_workspace::Cint
+end
+
+const parsec_gpu_workspace_t = parsec_gpu_workspace_s
+
+struct parsec_gpu_exec_stream_s
+    tasks::Ptr{Ptr{parsec_gpu_task_s}}
+    name::Ptr{Cchar}
+    max_events::Int32
+    executed::Int32
+    start::Int32
+    _end::Int32
+    fifo_pending::Ptr{parsec_list_t}
+    fifo_batch::Ptr{parsec_list_t}
+    workspace::Ptr{parsec_gpu_workspace_t}
+    infos::parsec_info_object_array_t
+end
+
+const parsec_gpu_exec_stream_t = parsec_gpu_exec_stream_s
+
+# typedef int ( * parsec_device_set_device_fn_t ) ( struct parsec_device_gpu_module_s * gpu )
+const parsec_device_set_device_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_memcpy_async_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , void * dest , void * source , size_t bytes , parsec_device_transfer_direction_t direction )
+const parsec_device_memcpy_async_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_memcpy_multi_async_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , void * * dsts , void * * srcs , size_t * sizes , parsec_device_transfer_direction_t * directions , int nb_items )
+const parsec_device_memcpy_multi_async_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_event_query_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , int32_t event_idx )
+const parsec_device_event_query_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_event_record_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , int32_t event_idx )
+const parsec_device_event_record_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_memory_info_fn_t ) ( struct parsec_device_gpu_module_s * gpu , size_t * free_mem , size_t * total_mem )
+const parsec_device_memory_info_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_memory_allocate_fn_t ) ( struct parsec_device_gpu_module_s * gpu , size_t bytes , void * * addr )
+const parsec_device_memory_allocate_fn_t = Ptr{Cvoid}
+
+# typedef int ( * parsec_device_memory_free_fn_t ) ( struct parsec_device_gpu_module_s * gpu , void * addr )
+const parsec_device_memory_free_fn_t = Ptr{Cvoid}
+
+# typedef void * ( * parsec_device_find_incarnation_fn_t ) ( parsec_device_gpu_module_t * gpu_device , const char * fname )
+const parsec_device_find_incarnation_fn_t = Ptr{Cvoid}
+
+struct segment
+    super::parsec_list_item_t
+    status::Cint
+    nb_units::Cint
+    nb_prev::Cint
+end
+
+const segment_t = segment
+
+@cenum parsec_rbtree_color_e::UInt32 begin
+    PARSEC_RBTREE_RED = 0
+    PARSEC_RBTREE_BLACK = 1
+end
+
+struct parsec_rbtree_node_t
+    super::parsec_list_item_t
+    color::parsec_rbtree_color_e
+    parent::Ptr{parsec_rbtree_node_t}
+end
+
+struct parsec_rbtree_t
+    nil_element::parsec_rbtree_node_t
+    root::Ptr{parsec_rbtree_node_t}
+    nil::Ptr{parsec_rbtree_node_t}
+    comp_offset::Csize_t
+end
+
+struct zone_malloc_s
+    data::NTuple{176, UInt8}
+end
+
+function Base.getproperty(x::Ptr{zone_malloc_s}, f::Symbol)
+    f === :base && return Ptr{Ptr{Cchar}}(x + 0)
+    f === :segments && return Ptr{Ptr{segment_t}}(x + 8)
+    f === :unit_size && return Ptr{Csize_t}(x + 16)
+    f === :max_segment && return Ptr{Cint}(x + 24)
+    f === :next_tid && return Ptr{Cint}(x + 28)
+    f === :lock && return Ptr{parsec_atomic_lock_t}(x + 32)
+    f === :rbtree && return Ptr{parsec_rbtree_t}(x + 40)
+    f === :rbtree_free_list && return Ptr{parsec_lifo_t}(x + 128)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::zone_malloc_s, f::Symbol)
+    r = Ref{zone_malloc_s}(x)
+    ptr = Base.unsafe_convert(Ptr{zone_malloc_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{zone_malloc_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::zone_malloc_s, private::Bool = false)
+    (:base, :segments, :unit_size, :max_segment, :next_tid, :lock, :rbtree, :rbtree_free_list, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+struct parsec_device_gpu_module_s
+    data::NTuple{848, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_device_gpu_module_s}, f::Symbol)
+    f === :super && return Ptr{parsec_device_module_t}(x + 0)
+    f === :set_device && return Ptr{parsec_device_set_device_fn_t}(x + 352)
+    f === :memcpy_async && return Ptr{parsec_device_memcpy_async_fn_t}(x + 360)
+    f === :memcpy_multi_async && return Ptr{parsec_device_memcpy_multi_async_fn_t}(x + 368)
+    f === :event_query && return Ptr{parsec_device_event_query_fn_t}(x + 376)
+    f === :event_record && return Ptr{parsec_device_event_record_fn_t}(x + 384)
+    f === :memory_info && return Ptr{parsec_device_memory_info_fn_t}(x + 392)
+    f === :memory_allocate && return Ptr{parsec_device_memory_allocate_fn_t}(x + 400)
+    f === :memory_free && return Ptr{parsec_device_memory_free_fn_t}(x + 408)
+    f === :find_incarnation && return Ptr{parsec_device_find_incarnation_fn_t}(x + 416)
+    f === :max_exec_streams && return Ptr{UInt8}(x + 424)
+    f === :num_exec_streams && return Ptr{UInt8}(x + 425)
+    f === :peer_access_mask && return Ptr{Int16}(x + 426)
+    f === :mutex && return Ptr{Int32}(x + 428)
+    f === :data_avail_epoch && return Ptr{UInt64}(x + 432)
+    f === :gpu_mem_lru && return Ptr{parsec_list_t}(x + 440)
+    f === :gpu_mem_owned_lru && return Ptr{parsec_list_t}(x + 520)
+    f === :starved_tasks && return Ptr{parsec_list_t}(x + 600)
+    f === :pending && return Ptr{parsec_lifo_t}(x + 688)
+    f === :pending_heap && return Ptr{parsec_binheap_t}(x + 736)
+    f === :memory && return Ptr{Ptr{zone_malloc_s}}(x + 776)
+    f === :data_copy_freelist && return Ptr{parsec_obj_freelist_t}(x + 784)
+    f === :exec_stream && return Ptr{Ptr{Ptr{parsec_gpu_exec_stream_t}}}(x + 824)
+    f === :mem_block_size && return Ptr{Csize_t}(x + 832)
+    f === :mem_nb_blocks && return Ptr{Int64}(x + 840)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_device_gpu_module_s, f::Symbol)
+    r = Ref{parsec_device_gpu_module_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_device_gpu_module_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_device_gpu_module_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_device_gpu_module_s, private::Bool = false)
+    (:super, :set_device, :memcpy_async, :memcpy_multi_async, :event_query, :event_record, :memory_info, :memory_allocate, :memory_free, :find_incarnation, :max_exec_streams, :num_exec_streams, :peer_access_mask, :mutex, :data_avail_epoch, :gpu_mem_lru, :gpu_mem_owned_lru, :starved_tasks, :pending, :pending_heap, :memory, :data_copy_freelist, :exec_stream, :mem_block_size, :mem_nb_blocks, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const parsec_device_gpu_module_t = parsec_device_gpu_module_s
+
+@cenum parsec_gpu_task_batch_action_e::UInt32 begin
+    PARSEC_GPU_TASK_BATCH_ACCEPT = 0
+    PARSEC_GPU_TASK_BATCH_REJECT = 1
+    PARSEC_GPU_TASK_BATCH_STOP = 2
+end
+
+const parsec_gpu_task_batch_action_t = parsec_gpu_task_batch_action_e
+
+# typedef int ( * parsec_gpu_task_batch_cb_t ) ( parsec_gpu_task_t * candidate , parsec_gpu_task_t * batch_head , void * callback_data )
+const parsec_gpu_task_batch_cb_t = Ptr{Cvoid}
+
+@cenum parsec_gpu_task_split_action_e::UInt32 begin
+    PARSEC_GPU_TASK_SPLIT_KEEP = 0
+    PARSEC_GPU_TASK_SPLIT_RETURN = 1
+    PARSEC_GPU_TASK_SPLIT_STOP = 2
+end
+
+const parsec_gpu_task_split_action_t = parsec_gpu_task_split_action_e
+
+# typedef int ( * parsec_gpu_task_split_cb_t ) ( parsec_gpu_task_t * member , parsec_gpu_task_t * batch_head , void * callback_data )
+const parsec_gpu_task_split_cb_t = Ptr{Cvoid}
+
+struct parsec_gpu_flow_info_s
+    flow::Ptr{parsec_flow_t}
+    flow_span::Csize_t
+    flow_dc::Ptr{parsec_data_collection_t}
+    source::Ptr{parsec_data_copy_t}
+end
+
+const parsec_gpu_flow_info_t = parsec_gpu_flow_info_s
+
+struct parsec_gpu_dsl_task_s
+    data::NTuple{800, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_gpu_dsl_task_s}, f::Symbol)
+    f === :super && return Ptr{parsec_gpu_task_t}(x + 0)
+    f === :flows && return Ptr{NTuple{20, parsec_gpu_flow_info_t}}(x + 160)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_gpu_dsl_task_s, f::Symbol)
+    r = Ref{parsec_gpu_dsl_task_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_gpu_dsl_task_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_gpu_dsl_task_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_gpu_dsl_task_s, private::Bool = false)
+    (:super, :flows, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const parsec_gpu_dsl_task_t = parsec_gpu_dsl_task_s
+
+@cenum parsec_device_transfer_direction_e::UInt32 begin
+    parsec_device_gpu_transfer_direction_h2d = 0
+    parsec_device_gpu_transfer_direction_d2h = 1
+    parsec_device_gpu_transfer_direction_d2d = 2
+end
+
+const parsec_device_transfer_direction_t = parsec_device_transfer_direction_e
+
+function parsec_device_dump_exec_stream(exec_stream)
+    ccall((:parsec_device_dump_exec_stream, libparsec), Cvoid, (Ptr{parsec_gpu_exec_stream_t},), exec_stream)
+end
+
+function parsec_device_dump_gpu_state(gpu_device)
+    ccall((:parsec_device_dump_gpu_state, libparsec), Cvoid, (Ptr{parsec_device_gpu_module_t},), gpu_device)
+end
+
+const parsec_gpu_data_copy_t = parsec_data_copy_t
+
+function parsec_device_push_workspace(gpu_device, gpu_stream)
+    ccall((:parsec_device_push_workspace, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_exec_stream_t}), gpu_device, gpu_stream)
+end
+
+function parsec_device_pop_workspace(gpu_device, gpu_stream, size)
+    ccall((:parsec_device_pop_workspace, libparsec), Ptr{Cvoid}, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_exec_stream_t}, Csize_t), gpu_device, gpu_stream, size)
+end
+
+function parsec_device_free_workspace(gpu_device)
+    ccall((:parsec_device_free_workspace, libparsec), Cint, (Ptr{parsec_device_gpu_module_t},), gpu_device)
+end
+
+function parsec_gpu_create_w2r_task(gpu_device, es)
+    ccall((:parsec_gpu_create_w2r_task, libparsec), Ptr{parsec_gpu_task_t}, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_execution_stream_t}), gpu_device, es)
+end
+
+function parsec_gpu_create_w2r_task_for_copy(gpu_device, es, gpu_copy, host_layout, retry)
+    ccall((:parsec_gpu_create_w2r_task_for_copy, libparsec), Ptr{parsec_gpu_task_t}, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_execution_stream_t}, Ptr{parsec_gpu_data_copy_t}, Ptr{parsec_dep_data_description_t}, Ptr{Cint}), gpu_device, es, gpu_copy, host_layout, retry)
+end
+
+function parsec_device_gpu_create_host_mirror(original, span, layout)
+    ccall((:parsec_device_gpu_create_host_mirror, libparsec), Ptr{parsec_data_copy_t}, (Ptr{parsec_data_t}, Csize_t, Ptr{parsec_dep_data_description_t}), original, span, layout)
+end
+
+function parsec_gpu_complete_w2r_task(gpu_device, w2r_task, es)
+    ccall((:parsec_gpu_complete_w2r_task, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_task_t}, Ptr{parsec_execution_stream_t}), gpu_device, w2r_task, es)
+end
+
+function parsec_device_writeback_done(copy)
+    ccall((:parsec_device_writeback_done, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
+end
+
+function parsec_gpu_task_collect_batch(gpu_stream, batch_head, callback, callback_data)
+    ccall((:parsec_gpu_task_collect_batch, libparsec), Cint, (Ptr{parsec_gpu_exec_stream_t}, Ptr{parsec_gpu_task_t}, parsec_gpu_task_batch_cb_t, Ptr{Cvoid}), gpu_stream, batch_head, callback, callback_data)
+end
+
+function parsec_gpu_task_split_batch(gpu_stream, batch_head, callback, callback_data)
+    ccall((:parsec_gpu_task_split_batch, libparsec), Cint, (Ptr{parsec_gpu_exec_stream_t}, Ptr{parsec_gpu_task_t}, parsec_gpu_task_split_cb_t, Ptr{Cvoid}), gpu_stream, batch_head, callback, callback_data)
+end
+
+function parsec_device_enable_debug()
+    ccall((:parsec_device_enable_debug, libparsec), Cvoid, ())
+end
+
+function parsec_device_describe_gpu_task(tmp, len, gpu_task)
+    ccall((:parsec_device_describe_gpu_task, libparsec), Ptr{Cchar}, (Ptr{Cchar}, Csize_t, Ptr{parsec_gpu_task_t}), tmp, len, gpu_task)
+end
+
+function parsec_device_memory_reserve(gpu_device, memory_percentage, number_blocks, eltsize)
+    ccall((:parsec_device_memory_reserve, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Cint, Cint, Csize_t), gpu_device, memory_percentage, number_blocks, eltsize)
+end
+
+function parsec_device_attach(device, context)
+    ccall((:parsec_device_attach, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_context_t}), device, context)
+end
+
+function parsec_device_detach(device, context)
+    ccall((:parsec_device_detach, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_context_t}), device, context)
+end
+
+function parsec_device_taskpool_register(device, tp)
+    ccall((:parsec_device_taskpool_register, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_taskpool_t}), device, tp)
+end
+
+function parsec_device_taskpool_unregister(device, tp)
+    ccall((:parsec_device_taskpool_unregister, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_taskpool_t}), device, tp)
+end
+
+function parsec_device_data_advise(dev, data, advice)
+    ccall((:parsec_device_data_advise, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_data_t}, Cint), dev, data, advice)
+end
+
+function parsec_device_flush_lru(device)
+    ccall((:parsec_device_flush_lru, libparsec), Cint, (Ptr{parsec_device_module_t},), device)
+end
+
+function parsec_device_memory_release(gpu_device)
+    ccall((:parsec_device_memory_release, libparsec), Cint, (Ptr{parsec_device_gpu_module_t},), gpu_device)
+end
+
+function parsec_device_acquire_owner_token(owner)
+    ccall((:parsec_device_acquire_owner_token, libparsec), Cint, (Ptr{parsec_device_gpu_module_t},), owner)
+end
+
+function parsec_device_release_owner_token(owner)
+    ccall((:parsec_device_release_owner_token, libparsec), Cvoid, (Ptr{parsec_device_gpu_module_t},), owner)
+end
+
+function parsec_device_send_release_copy_cmd_to_device(copy, owner)
+    ccall((:parsec_device_send_release_copy_cmd_to_device, libparsec), Cvoid, (Ptr{parsec_data_copy_t}, Ptr{parsec_device_gpu_module_t}), copy, owner)
+end
+
+function parsec_device_gpu_discover_peer_mesh()
+    ccall((:parsec_device_gpu_discover_peer_mesh, libparsec), Cvoid, ())
+end
+
+function parsec_device_kernel_scheduler(_module, es, gpu_task)
+    ccall((:parsec_device_kernel_scheduler, libparsec), parsec_hook_return_t, (Ptr{parsec_device_module_t}, Ptr{parsec_execution_stream_t}, Ptr{Cvoid}), _module, es, gpu_task)
+end
+
+function parsec_device_generic_memcpy_multi_async(gpu, gpu_stream, dsts, srcs, sizes, directions, nb_items)
+    ccall((:parsec_device_generic_memcpy_multi_async, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_exec_stream_t}, Ptr{Ptr{Cvoid}}, Ptr{Ptr{Cvoid}}, Ptr{Csize_t}, Ptr{parsec_device_transfer_direction_t}, Cint), gpu, gpu_stream, dsts, srcs, sizes, directions, nb_items)
+end
+
+function parsec_default_gpu_stage_in(gtask, flow_mask, gpu_stream)
+    ccall((:parsec_default_gpu_stage_in, libparsec), Cint, (Ptr{parsec_gpu_task_t}, UInt32, Ptr{parsec_gpu_exec_stream_t}), gtask, flow_mask, gpu_stream)
+end
+
+function parsec_default_gpu_stage_out(gtask, flow_mask, gpu_stream)
+    ccall((:parsec_default_gpu_stage_out, libparsec), Cint, (Ptr{parsec_gpu_task_t}, UInt32, Ptr{parsec_gpu_exec_stream_t}), gtask, flow_mask, gpu_stream)
+end
+
+const parsec_fifo_t = parsec_list_t
+
+function parsec_fifo_is_empty(fifo)
+    ccall((:parsec_fifo_is_empty, libparsec), Cint, (Ptr{parsec_fifo_t},), fifo)
+end
+
+function parsec_fifo_nolock_is_empty(fifo)
+    ccall((:parsec_fifo_nolock_is_empty, libparsec), Cint, (Ptr{parsec_fifo_t},), fifo)
+end
+
+function parsec_fifo_push(fifo, item)
+    ccall((:parsec_fifo_push, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, item)
+end
+
+function parsec_fifo_nolock_push(fifo, item)
+    ccall((:parsec_fifo_nolock_push, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, item)
+end
+
+function parsec_fifo_chain(fifo, items)
+    ccall((:parsec_fifo_chain, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, items)
+end
+
+function parsec_fifo_nolock_chain(fifo, items)
+    ccall((:parsec_fifo_nolock_chain, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, items)
+end
+
+function parsec_fifo_pop(fifo)
+    ccall((:parsec_fifo_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_fifo_t},), fifo)
+end
+
+function parsec_fifo_try_pop(fifo)
+    ccall((:parsec_fifo_try_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_fifo_t},), fifo)
+end
+
+function parsec_fifo_nolock_pop(fifo)
+    ccall((:parsec_fifo_nolock_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_fifo_t},), fifo)
+end
+
+struct parsec_cuda_task_s
+    data::NTuple{160, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_cuda_task_s}, f::Symbol)
+    f === :super && return Ptr{parsec_gpu_task_t}(x + 0)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_cuda_task_s, f::Symbol)
+    r = Ref{parsec_cuda_task_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_cuda_task_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_cuda_task_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_cuda_task_s, private::Bool = false)
+    (:super, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const parsec_cuda_task_t = parsec_cuda_task_s
+
+struct parsec_cuda_exec_stream_s
+    super::parsec_gpu_exec_stream_t
+    events::Ptr{cudaEvent_t}
+    cuda_stream::cudaStream_t
+end
+
+const parsec_cuda_exec_stream_t = parsec_cuda_exec_stream_s
+
+struct parsec_device_cuda_module_s
+    data::NTuple{864, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_device_cuda_module_s}, f::Symbol)
+    f === :super && return Ptr{parsec_device_gpu_module_t}(x + 0)
+    f === :cuda_index && return Ptr{UInt8}(x + 848)
+    f === :major && return Ptr{UInt8}(x + 849)
+    f === :minor && return Ptr{UInt8}(x + 850)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_device_cuda_module_s, f::Symbol)
+    r = Ref{parsec_device_cuda_module_s}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_device_cuda_module_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_device_cuda_module_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_device_cuda_module_s, private::Bool = false)
+    (:super, :cuda_index, :major, :minor, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const parsec_device_cuda_module_t = parsec_device_cuda_module_s
+
+mutable struct parsec_cuda_workspace_s end
+
+const parsec_cuda_workspace_t = parsec_cuda_workspace_s
+
+function parsec_dtd_access_is_flow(op_type)
+    ccall((:parsec_dtd_access_is_flow, libparsec), Cint, (Cint,), op_type)
+end
+
+function parsec_dtd_access_is_valid(op_type)
+    ccall((:parsec_dtd_access_is_valid, libparsec), Cint, (Cint,), op_type)
+end
+
+function parsec_dtd_access_is_unordered(op_type)
+    ccall((:parsec_dtd_access_is_unordered, libparsec), Cint, (Cint,), op_type)
+end
+
+# typedef void ( parsec_taskpool_wait_t ) ( parsec_taskpool_t * tp )
+const parsec_taskpool_wait_t = Cvoid
+
+struct dtd_hash_table_pointer_item_s
+    ht_item::parsec_hash_table_item_t
+    mempool_owner::Ptr{parsec_thread_mempool_t}
+    value::Ptr{Cvoid}
+end
+
+const dtd_hash_table_pointer_item_t = dtd_hash_table_pointer_item_s
+
+function parsec_dtd_tile_atomic_write_init(atomic_write)
+    ccall((:parsec_dtd_tile_atomic_write_init, libparsec), Cvoid, (Ptr{parsec_dtd_tile_atomic_write_t},), atomic_write)
+end
+
+# typedef int ( parsec_dtd_arg_cb ) ( int first_arg , void * second_arg , int third_arg , void * cb_data )
+const parsec_dtd_arg_cb = Cvoid
+
+function parsec_dtd_enqueue(tp, arg2)
+    ccall((:parsec_dtd_enqueue, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{Cvoid}), tp, arg2)
+end
+
+function parsec_dtd_create_and_initialize_task(dtd_tp, tc, rank)
+    ccall((:parsec_dtd_create_and_initialize_task, libparsec), Ptr{parsec_dtd_task_t}, (Ptr{parsec_dtd_taskpool_t}, Ptr{parsec_task_class_t}, Cint), dtd_tp, tc, rank)
+end
+
+function parsec_dtd_set_params_of_task(this_task, tile, tile_op_type, flow_index, current_val, current_param, arg_size)
+    ccall((:parsec_dtd_set_params_of_task, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, Ptr{parsec_dtd_tile_t}, Cint, Ptr{Cint}, Ptr{Ptr{Cvoid}}, Ptr{parsec_dtd_task_param_t}, Cint), this_task, tile, tile_op_type, flow_index, current_val, current_param, arg_size)
+end
+
+function parsec_dtd_startup(context, tp, pready_list)
+    ccall((:parsec_dtd_startup, libparsec), Cvoid, (Ptr{parsec_context_t}, Ptr{parsec_taskpool_t}, Ptr{Ptr{parsec_task_t}}), context, tp, pready_list)
+end
+
+function data_lookup_of_dtd_task(arg1, arg2)
+    ccall((:data_lookup_of_dtd_task, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), arg1, arg2)
+end
+
+function parsec_dtd_ordering_correctly(es, this_task, action_mask, ontask, ontask_arg)
+    ccall((:parsec_dtd_ordering_correctly, libparsec), Cvoid, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, UInt32, Ptr{parsec_ontask_function_t}, Ptr{Cvoid}), es, this_task, action_mask, ontask, ontask_arg)
+end
+
+function parsec_dtd_tile_remove(dc, key)
+    ccall((:parsec_dtd_tile_remove, libparsec), Cvoid, (Ptr{parsec_data_collection_t}, UInt64), dc, key)
+end
+
+function parsec_dtd_tile_find(dc, key)
+    ccall((:parsec_dtd_tile_find, libparsec), Ptr{parsec_dtd_tile_t}, (Ptr{parsec_data_collection_t}, UInt64), dc, key)
+end
+
+function parsec_dtd_tile_release(tile)
+    ccall((:parsec_dtd_tile_release, libparsec), Cvoid, (Ptr{parsec_dtd_tile_t},), tile)
+end
+
+function parsec_dtd_tile_insert(key, tile, dc)
+    ccall((:parsec_dtd_tile_insert, libparsec), Cvoid, (UInt64, Ptr{parsec_dtd_tile_t}, Ptr{parsec_data_collection_t}), key, tile, dc)
+end
+
+function parsec_dtd_find_task_class(tp, key)
+    ccall((:parsec_dtd_find_task_class, libparsec), Ptr{parsec_dtd_task_class_t}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
+end
+
+function parsec_dtd_add_profiling_info(tp, task_class_id, name)
+    ccall((:parsec_dtd_add_profiling_info, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Cint, Ptr{Cchar}), tp, task_class_id, name)
+end
+
+function parsec_dtd_add_profiling_info_generic(tp, name, keyin, keyout)
+    ccall((:parsec_dtd_add_profiling_info_generic, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Ptr{Cchar}, Ptr{Cint}, Ptr{Cint}), tp, name, keyin, keyout)
+end
+
+function parsec_dtd_task_release(tp, key)
+    ccall((:parsec_dtd_task_release, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, UInt32), tp, key)
+end
+
+function parsec_execute_and_come_back(tp, task_threshold_count)
+    ccall((:parsec_execute_and_come_back, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Cint), tp, task_threshold_count)
+end
+
+function parsec_dtd_find_and_return_dep(parent_task, desc_task, parent_flow_index, desc_flow_index)
+    ccall((:parsec_dtd_find_and_return_dep, libparsec), Ptr{parsec_dep_t}, (Ptr{parsec_dtd_task_t}, Ptr{parsec_dtd_task_t}, Cint, Cint), parent_task, desc_task, parent_flow_index, desc_flow_index)
+end
+
+function parsec_dtd_track_task(tp, key, value)
+    ccall((:parsec_dtd_track_task, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, UInt64, Ptr{Cvoid}), tp, key, value)
+end
+
+function parsec_dtd_find_task(tp, key)
+    ccall((:parsec_dtd_find_task, libparsec), Ptr{Cvoid}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
+end
+
+function parsec_dtd_untrack_task(tp, key)
+    ccall((:parsec_dtd_untrack_task, libparsec), Ptr{Cvoid}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
+end
+
+function parsec_dtd_track_remote_dep(tp, key, value)
+    ccall((:parsec_dtd_track_remote_dep, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, UInt64, Ptr{Cvoid}), tp, key, value)
+end
+
+function parsec_dtd_untrack_remote_dep(tp, key)
+    ccall((:parsec_dtd_untrack_remote_dep, libparsec), Ptr{Cvoid}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
+end
+
+function parsec_dtd_task_is_local(task)
+    ccall((:parsec_dtd_task_is_local, libparsec), Cint, (Ptr{parsec_dtd_task_t},), task)
+end
+
+function parsec_dtd_task_is_remote(task)
+    ccall((:parsec_dtd_task_is_remote, libparsec), Cint, (Ptr{parsec_dtd_task_t},), task)
+end
+
+function parsec_dtd_remote_task_release(this_task)
+    ccall((:parsec_dtd_remote_task_release, libparsec), Cvoid, (Ptr{parsec_dtd_task_t},), this_task)
+end
+
+function parsec_dtd_release_local_task(this_task)
+    ccall((:parsec_dtd_release_local_task, libparsec), parsec_hook_return_t, (Ptr{parsec_dtd_task_t},), this_task)
+end
+
+function parsec_dtd_tile_retain(tile)
+    ccall((:parsec_dtd_tile_retain, libparsec), Cvoid, (Ptr{parsec_dtd_tile_t},), tile)
+end
+
+function parsec_dtd_data_flush_sndrcv(es, this_task)
+    ccall((:parsec_dtd_data_flush_sndrcv, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
+end
+
+function parsec_dtd_remote_task_retain(this_task)
+    ccall((:parsec_dtd_remote_task_retain, libparsec), Cvoid, (Ptr{parsec_dtd_task_t},), this_task)
+end
+
+function parsec_dtd_set_parent(parent_task, parent_flow_index, desc_task, desc_flow_index)
+    ccall((:parsec_dtd_set_parent, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, UInt8, Ptr{parsec_dtd_task_t}, UInt8), parent_task, parent_flow_index, desc_task, desc_flow_index)
+end
+
+function parsec_dtd_set_descendant(parent_task, parent_flow_index, desc_task, desc_flow_index, last_user_alive)
+    ccall((:parsec_dtd_set_descendant, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, UInt8, Ptr{parsec_dtd_task_t}, UInt8, Cint), parent_task, parent_flow_index, desc_task, desc_flow_index, last_user_alive)
+end
+
+function parsec_dtd_schedule_task_if_ready(satisfied_flow, this_task)
+    ccall((:parsec_dtd_schedule_task_if_ready, libparsec), Cint, (Cint, Ptr{parsec_dtd_task_t}), satisfied_flow, this_task)
+end
+
+function parsec_dtd_record_local_task_inserted(dtd_tp)
+    ccall((:parsec_dtd_record_local_task_inserted, libparsec), Cint, (Ptr{parsec_dtd_taskpool_t},), dtd_tp)
+end
+
+function set_deps_for_flush_task(tc)
+    ccall((:set_deps_for_flush_task, libparsec), Cint, (Ptr{parsec_task_class_t},), tc)
+end
+
+# no prototype is found for this function at insert_function_internal.h:478:1, please use with caution
+function parsec_dtd_fini()
+    ccall((:parsec_dtd_fini, libparsec), Cvoid, ())
+end
+
+function parsec_dtd_atomic_write_prologue_body(es, this_task)
+    ccall((:parsec_dtd_atomic_write_prologue_body, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
+end
+
+function parsec_dtd_atomic_write_epilogue_body(es, this_task)
+    ccall((:parsec_dtd_atomic_write_epilogue_body, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
+end
+
+function parsec_dtd_is_atomic_write_fence(dtd_tc)
+    ccall((:parsec_dtd_is_atomic_write_fence, libparsec), Cint, (Ptr{parsec_dtd_task_class_t},), dtd_tc)
+end
+
+function parsec_dtd_atomic_write_check_task(this_task)
+    ccall((:parsec_dtd_atomic_write_check_task, libparsec), Cvoid, (Ptr{parsec_dtd_task_t},), this_task)
+end
+
+function parsec_dtd_atomic_write_order(dtd_tp, this_task, tile, tile_op_type)
+    ccall((:parsec_dtd_atomic_write_order, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, Ptr{parsec_dtd_task_t}, Ptr{parsec_dtd_tile_t}, Cint), dtd_tp, this_task, tile, tile_op_type)
+end
+
+function parsec_dtd_atomic_write_track(this_task, flow_index, tile, access)
+    ccall((:parsec_dtd_atomic_write_track, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, Cint, Ptr{parsec_dtd_tile_t}, Cint), this_task, flow_index, tile, access)
+end
+
+function parsec_dtd_atomic_write_close_run(dtd_tp, tile)
+    ccall((:parsec_dtd_atomic_write_close_run, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, Ptr{parsec_dtd_tile_t}), dtd_tp, tile)
+end
+
+function parsec_dtd_atomic_write_cpu_update(copy)
+    ccall((:parsec_dtd_atomic_write_cpu_update, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
+end
+
+function parsec_dtd_atomic_write_evaluate_chore(task)
+    ccall((:parsec_dtd_atomic_write_evaluate_chore, libparsec), parsec_hook_return_t, (Ptr{parsec_task_t},), task)
+end
+
+function parsec_dtd_task_class_cache_key(function_key, flow_count)
+    ccall((:parsec_dtd_task_class_cache_key, libparsec), UInt64, (Csize_t, Cint), function_key, flow_count)
+end
+
+function parsec_dtd_taskpool_supports_device_type(tp, device_type, require_exact)
+    ccall((:parsec_dtd_taskpool_supports_device_type, libparsec), Cint, (Ptr{parsec_taskpool_t}, Cint, Cint), tp, device_type, require_exact)
+end
+
+function parsec_dtd_retain_data_copy(copy)
+    ccall((:parsec_dtd_retain_data_copy, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
+end
+
+function parsec_dtd_release_data_copy(copy)
+    ccall((:parsec_dtd_release_data_copy, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
+end
+
+function parsec_dtd_tile_reader_count(tile)
+    ccall((:parsec_dtd_tile_reader_count, libparsec), Int32, (Ptr{parsec_dtd_tile_t},), tile)
+end
+
+function parsec_dtd_tile_reader_retain(tile)
+    ccall((:parsec_dtd_tile_reader_retain, libparsec), Int32, (Ptr{parsec_dtd_tile_t},), tile)
+end
+
+function parsec_dtd_tile_reader_release(tile)
+    ccall((:parsec_dtd_tile_reader_release, libparsec), Int32, (Ptr{parsec_dtd_tile_t},), tile)
+end
+
+function parsec_dtd_data_copy_reader_count(data)
+    ccall((:parsec_dtd_data_copy_reader_count, libparsec), Int32, (Ptr{parsec_data_copy_t},), data)
+end
+
+function parsec_dtd_data_copy_reader_retain(data)
+    ccall((:parsec_dtd_data_copy_reader_retain, libparsec), Int32, (Ptr{parsec_data_copy_t},), data)
+end
+
+function parsec_dtd_data_copy_reader_release(data)
+    ccall((:parsec_dtd_data_copy_reader_release, libparsec), Int32, (Ptr{parsec_data_copy_t},), data)
+end
+
+function parsec_dtd_last_user_lock(last_user)
+    ccall((:parsec_dtd_last_user_lock, libparsec), Cvoid, (Ptr{parsec_dtd_tile_user_t},), last_user)
+end
+
+function parsec_dtd_last_user_unlock(last_user)
+    ccall((:parsec_dtd_last_user_unlock, libparsec), Cvoid, (Ptr{parsec_dtd_tile_user_t},), last_user)
+end
+
+function parsec_dtd_iterator_arg_set_param_local(first_arg, tile, tile_op_type, cb_data)
+    ccall((:parsec_dtd_iterator_arg_set_param_local, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
+end
+
+function parsec_dtd_iterator_arg_set_param_remote(first_arg, tile, tile_op_type, cb_data)
+    ccall((:parsec_dtd_iterator_arg_set_param_remote, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
+end
+
+function parsec_dtd_iterator_arg_get_rank(first_arg, tile, tile_op_type, cb_data)
+    ccall((:parsec_dtd_iterator_arg_get_rank, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
+end
+
+function parsec_dtd_iterator_arg_get_size(first_arg, tile, tile_op_type, cb_data)
+    ccall((:parsec_dtd_iterator_arg_get_size, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
+end
+
+struct parsec_task_heap_s
+    list_item::parsec_list_item_t
+    priority::Cuint
+    heap::parsec_binheap_t
+    mempool_owner::Ptr{parsec_thread_mempool_t}
+end
+
+const parsec_task_heap_t = parsec_task_heap_s
+
+function heap_create(mempool)
+    ccall((:heap_create, libparsec), Ptr{parsec_task_heap_t}, (Ptr{parsec_thread_mempool_t},), mempool)
+end
+
+function heap_destroy(heap)
+    ccall((:heap_destroy, libparsec), Cvoid, (Ptr{Ptr{parsec_task_heap_t}},), heap)
+end
+
+function heap_insert(heap, elem)
+    ccall((:heap_insert, libparsec), Cvoid, (Ptr{parsec_task_heap_t}, Ptr{parsec_task_t}), heap, elem)
+end
+
+function heap_split_and_steal(heap_ptr, new_heap_ptr, mempool)
+    ccall((:heap_split_and_steal, libparsec), Ptr{parsec_task_t}, (Ptr{Ptr{parsec_task_heap_t}}, Ptr{Ptr{parsec_task_heap_t}}, Ptr{parsec_thread_mempool_t}), heap_ptr, new_heap_ptr, mempool)
+end
+
+function heap_remove(heap_ptr)
+    ccall((:heap_remove, libparsec), Ptr{parsec_task_t}, (Ptr{Ptr{parsec_task_heap_t}},), heap_ptr)
 end
 
 @cenum parsec_mem_type_t::UInt32 begin
@@ -4210,1871 +5621,6 @@ function parsec_comm_engine_fini(comm_engine)
     ccall((:parsec_comm_engine_fini, libparsec), Cint, (Ptr{parsec_comm_engine_t},), comm_engine)
 end
 
-struct remote_dep_wire_get_s
-    source_deps::remote_dep_datakey_t
-    remote_callback_data::remote_dep_datakey_t
-    output_mask::remote_dep_datakey_t
-    callback_fn::Csize_t
-    remote_memory_handle::parsec_ce_mem_reg_handle_t
-end
-
-const remote_dep_wire_get_t = remote_dep_wire_get_s
-
-struct parsec_remote_dep_context_t
-    data::NTuple{64, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_remote_dep_context_t}, f::Symbol)
-    f === :freelist && return Ptr{parsec_lifo_t}(x + 0)
-    f === :max_dep_count && return Ptr{UInt32}(x + 48)
-    f === :max_nodes_number && return Ptr{UInt32}(x + 52)
-    f === :elem_size && return Ptr{UInt32}(x + 56)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_remote_dep_context_t, f::Symbol)
-    r = Ref{parsec_remote_dep_context_t}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_remote_dep_context_t}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_remote_dep_context_t}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_remote_dep_context_t, private::Bool = false)
-    (:freelist, :max_dep_count, :max_nodes_number, :elem_size, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-function remote_dep_dequeue_on(context)
-    ccall((:remote_dep_dequeue_on, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function remote_dep_dequeue_off(context)
-    ccall((:remote_dep_dequeue_off, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function remote_dep_dequeue_new_taskpool(tp)
-    ccall((:remote_dep_dequeue_new_taskpool, libparsec), Cint, (Ptr{parsec_taskpool_t},), tp)
-end
-
-function remote_dep_dequeue_nothread_progress(es, cycles)
-    ccall((:remote_dep_dequeue_nothread_progress, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Cint), es, cycles)
-end
-
-function remote_deps_free(deps)
-    ccall((:remote_deps_free, libparsec), Cvoid, (Ptr{parsec_remote_deps_t},), deps)
-end
-
-function parsec_remote_dep_init(context)
-    ccall((:parsec_remote_dep_init, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function parsec_remote_dep_fini(context)
-    ccall((:parsec_remote_dep_fini, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function parsec_remote_dep_on(context)
-    ccall((:parsec_remote_dep_on, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function parsec_remote_dep_off(context)
-    ccall((:parsec_remote_dep_off, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function parsec_remote_dep_progress(es)
-    ccall((:parsec_remote_dep_progress, libparsec), Cint, (Ptr{parsec_execution_stream_t},), es)
-end
-
-function parsec_remote_dep_new_taskpool(tp)
-    ccall((:parsec_remote_dep_new_taskpool, libparsec), Cint, (Ptr{parsec_taskpool_t},), tp)
-end
-
-function parsec_remote_dep_activate(es, origin, remote_deps, propagation_mask)
-    ccall((:parsec_remote_dep_activate, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, Ptr{parsec_remote_deps_t}, UInt32), es, origin, remote_deps, propagation_mask)
-end
-
-function parsec_remote_dep_memcpy(es, tp, dst, src, data)
-    ccall((:parsec_remote_dep_memcpy, libparsec), Cvoid, (Ptr{parsec_execution_stream_t}, Ptr{parsec_taskpool_t}, Ptr{parsec_data_copy_t}, Ptr{parsec_data_copy_t}, Ptr{parsec_dep_data_description_t}), es, tp, dst, src, data)
-end
-
-function remote_dep_dequeue_delayed_dep_release(deps)
-    ccall((:remote_dep_dequeue_delayed_dep_release, libparsec), Cint, (Ptr{parsec_remote_deps_t},), deps)
-end
-
-function parsec_remote_dep_reconfigure(context)
-    ccall((:parsec_remote_dep_reconfigure, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function parsec_remote_dep_propagate(es, task, deps)
-    ccall((:parsec_remote_dep_propagate, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, Ptr{parsec_remote_deps_t}), es, task, deps)
-end
-
-function remote_dep_bcast_is_star(taskpool)
-    ccall((:remote_dep_bcast_is_star, libparsec), Cint, (Ptr{parsec_taskpool_t},), taskpool)
-end
-
-function remote_dep_bcast_group_size(nb_outputs)
-    ccall((:remote_dep_bcast_group_size, libparsec), Cint, (Cint,), nb_outputs)
-end
-
-function parsec_dep_description_retarget(desc, from, to)
-    ccall((:parsec_dep_description_retarget, libparsec), Cvoid, (Ptr{parsec_dep_type_description_s}, Ptr{parsec_data_copy_s}, Ptr{parsec_data_copy_s}), desc, from, to)
-end
-
-function remote_dep_dequeue_main(context)
-    ccall((:remote_dep_dequeue_main, libparsec), Ptr{Cvoid}, (Ptr{parsec_context_t},), context)
-end
-
-function remote_dep_dequeue_init(context)
-    ccall((:remote_dep_dequeue_init, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function remote_dep_dequeue_fini(context)
-    ccall((:remote_dep_dequeue_fini, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function remote_dep_dequeue_send(es, rank, deps)
-    ccall((:remote_dep_dequeue_send, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Cint, Ptr{parsec_remote_deps_t}), es, rank, deps)
-end
-
-function remote_dep_bind_thread(context)
-    ccall((:remote_dep_bind_thread, libparsec), Cint, (Ptr{parsec_context_t},), context)
-end
-
-function remote_dep_complete_and_cleanup(deps, ncompleted)
-    ccall((:remote_dep_complete_and_cleanup, libparsec), Cint, (Ptr{Ptr{parsec_remote_deps_t}}, Cint), deps, ncompleted)
-end
-
-function remote_dep_inc_flying_messages(handle)
-    ccall((:remote_dep_inc_flying_messages, libparsec), Cvoid, (Ptr{parsec_taskpool_t},), handle)
-end
-
-function remote_dep_dec_flying_messages(handle)
-    ccall((:remote_dep_dec_flying_messages, libparsec), Cvoid, (Ptr{parsec_taskpool_t},), handle)
-end
-
-function remote_deps_allocation_init(np, max_output_deps)
-    ccall((:remote_deps_allocation_init, libparsec), Cvoid, (Cint, Cint), np, max_output_deps)
-end
-
-function remote_deps_allocation_fini()
-    ccall((:remote_deps_allocation_fini, libparsec), Cvoid, ())
-end
-
-struct parsec_profile_remote_dep_comm_info_t
-    rank_src::Cint
-    rank_dst::Cint
-    tid::UInt64
-    tpid::UInt32
-    tcid::UInt32
-    msg_size::Cint
-    dep::Cint
-end
-
-function remote_dep_cmd_to_string(origin, str, len)
-    ccall((:remote_dep_cmd_to_string, libparsec), Ptr{Cchar}, (Ptr{remote_dep_wire_activate_t}, Ptr{Cchar}, Csize_t), origin, str, len)
-end
-
-function remote_dep_rank_bits_length_for(np)
-    ccall((:remote_dep_rank_bits_length_for, libparsec), UInt32, (Cint,), np)
-end
-
-function remote_dep_rank_bits_length()
-    ccall((:remote_dep_rank_bits_length, libparsec), UInt32, ())
-end
-
-function remote_dep_popcount(word)
-    ccall((:remote_dep_popcount, libparsec), Cint, (UInt32,), word)
-end
-
-function remote_dep_rank_position(rank_bits, bank, bit)
-    ccall((:remote_dep_rank_position, libparsec), Cint, (Ptr{UInt32}, UInt32, UInt32), rank_bits, bank, bit)
-end
-
-function remote_dep_rank_to_bit(rank, bank, bit, root)
-    ccall((:remote_dep_rank_to_bit, libparsec), Cvoid, (Cint, Ptr{UInt32}, Ptr{UInt32}, Cint), rank, bank, bit, root)
-end
-
-function remote_dep_bit_to_rank(rank, bank, bit, root)
-    ccall((:remote_dep_bit_to_rank, libparsec), Cvoid, (Ptr{Cint}, UInt32, UInt32, Cint), rank, bank, bit, root)
-end
-
-struct parsec_apply_taskpool_s
-    super::parsec_taskpool_t
-    _g_uplo::Cint
-    _g_descA::Ptr{parsec_tiled_matrix_t}
-    _g_operation::parsec_tiled_matrix_unary_op_t
-    _g_op_args::Ptr{Cvoid}
-    _g_matrix_upper::Cint
-    _g_matrix_lower::Cint
-    arenas_datatypes::NTuple{1, parsec_arena_datatype_t}
-    arenas_datatypes_size::UInt32
-end
-
-const parsec_apply_taskpool_t = parsec_apply_taskpool_s
-
-function parsec_apply_new(_g_uplo, _g_descA, _g_operation, _g_op_args)
-    ccall((:parsec_apply_new, libparsec), Ptr{parsec_apply_taskpool_t}, (Cint, Ptr{parsec_tiled_matrix_t}, parsec_tiled_matrix_unary_op_t, Ptr{Cvoid}), _g_uplo, _g_descA, _g_operation, _g_op_args)
-end
-
-struct __parsec_apply_APPLY_DIAG_assignment_s
-    k::parsec_assignment_t
-    reserved::NTuple{19, parsec_assignment_t}
-end
-
-const __parsec_apply_APPLY_DIAG_parsec_assignment_t = __parsec_apply_APPLY_DIAG_assignment_s
-
-struct __parsec_apply_APPLY_DIAG_data_s
-    _f_A::parsec_data_pair_t
-    unused::NTuple{19, parsec_data_pair_t}
-end
-
-const __parsec_apply_APPLY_DIAG_data_t = __parsec_apply_APPLY_DIAG_data_s
-
-struct __parsec_apply_APPLY_DIAG_task_s
-    super::parsec_list_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    taskpool::Ptr{parsec_taskpool_t}
-    task_class::Ptr{parsec_task_class_t}
-    priority::Int32
-    status::UInt8
-    chore_mask::UInt8
-    selected_chore::Int16
-    pinned_input_mask::UInt32
-    selected_device::Ptr{parsec_device_module_t}
-    load::UInt64
-    repo_entry::Ptr{data_repo_entry_s}
-    locals::__parsec_apply_APPLY_DIAG_assignment_s
-    data::__parsec_apply_APPLY_DIAG_data_s
-end
-
-const __parsec_apply_APPLY_DIAG_task_t = __parsec_apply_APPLY_DIAG_task_s
-
-struct __parsec_apply_APPLY_U_assignment_s
-    m::parsec_assignment_t
-    n::parsec_assignment_t
-    reserved::NTuple{18, parsec_assignment_t}
-end
-
-const __parsec_apply_APPLY_U_parsec_assignment_t = __parsec_apply_APPLY_U_assignment_s
-
-struct __parsec_apply_APPLY_U_data_s
-    _f_A::parsec_data_pair_t
-    unused::NTuple{19, parsec_data_pair_t}
-end
-
-const __parsec_apply_APPLY_U_data_t = __parsec_apply_APPLY_U_data_s
-
-struct __parsec_apply_APPLY_U_task_s
-    super::parsec_list_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    taskpool::Ptr{parsec_taskpool_t}
-    task_class::Ptr{parsec_task_class_t}
-    priority::Int32
-    status::UInt8
-    chore_mask::UInt8
-    selected_chore::Int16
-    pinned_input_mask::UInt32
-    selected_device::Ptr{parsec_device_module_t}
-    load::UInt64
-    repo_entry::Ptr{data_repo_entry_s}
-    locals::__parsec_apply_APPLY_U_assignment_s
-    data::__parsec_apply_APPLY_U_data_s
-end
-
-const __parsec_apply_APPLY_U_task_t = __parsec_apply_APPLY_U_task_s
-
-struct __parsec_apply_APPLY_L_assignment_s
-    m::parsec_assignment_t
-    n::parsec_assignment_t
-    reserved::NTuple{18, parsec_assignment_t}
-end
-
-const __parsec_apply_APPLY_L_parsec_assignment_t = __parsec_apply_APPLY_L_assignment_s
-
-struct __parsec_apply_APPLY_L_data_s
-    _f_A::parsec_data_pair_t
-    unused::NTuple{19, parsec_data_pair_t}
-end
-
-const __parsec_apply_APPLY_L_data_t = __parsec_apply_APPLY_L_data_s
-
-struct __parsec_apply_APPLY_L_task_s
-    super::parsec_list_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    taskpool::Ptr{parsec_taskpool_t}
-    task_class::Ptr{parsec_task_class_t}
-    priority::Int32
-    status::UInt8
-    chore_mask::UInt8
-    selected_chore::Int16
-    pinned_input_mask::UInt32
-    selected_device::Ptr{parsec_device_module_t}
-    load::UInt64
-    repo_entry::Ptr{data_repo_entry_s}
-    locals::__parsec_apply_APPLY_L_assignment_s
-    data::__parsec_apply_APPLY_L_data_s
-end
-
-const __parsec_apply_APPLY_L_task_t = __parsec_apply_APPLY_L_task_s
-
-struct parsec_diag_band_to_rect_taskpool_s
-    super::parsec_taskpool_t
-    _g_descA::Ptr{parsec_matrix_sym_block_cyclic_t}
-    _g_descB::Ptr{parsec_matrix_block_cyclic_t}
-    _g_MT::Cint
-    _g_NT::Cint
-    _g_MB::Cint
-    _g_NB::Cint
-    _g_TY::Csize_t
-    arenas_datatypes::NTuple{1, parsec_arena_datatype_t}
-    arenas_datatypes_size::UInt32
-end
-
-const parsec_diag_band_to_rect_taskpool_t = parsec_diag_band_to_rect_taskpool_s
-
-function parsec_diag_band_to_rect_new(_g_descA, _g_descB, _g_MT, _g_NT, _g_MB, _g_NB, _g_TY)
-    ccall((:parsec_diag_band_to_rect_new, libparsec), Ptr{parsec_diag_band_to_rect_taskpool_t}, (Ptr{parsec_matrix_sym_block_cyclic_t}, Ptr{parsec_matrix_block_cyclic_t}, Cint, Cint, Cint, Cint, Csize_t), _g_descA, _g_descB, _g_MT, _g_NT, _g_MB, _g_NB, _g_TY)
-end
-
-struct __parsec_diag_band_to_rect_read_subdiag_assignment_s
-    k::parsec_assignment_t
-    reserved::NTuple{19, parsec_assignment_t}
-end
-
-const __parsec_diag_band_to_rect_read_subdiag_parsec_assignment_t = __parsec_diag_band_to_rect_read_subdiag_assignment_s
-
-struct __parsec_diag_band_to_rect_read_subdiag_data_s
-    _f_A::parsec_data_pair_t
-    unused::NTuple{19, parsec_data_pair_t}
-end
-
-const __parsec_diag_band_to_rect_read_subdiag_data_t = __parsec_diag_band_to_rect_read_subdiag_data_s
-
-struct __parsec_diag_band_to_rect_read_subdiag_task_s
-    super::parsec_list_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    taskpool::Ptr{parsec_taskpool_t}
-    task_class::Ptr{parsec_task_class_t}
-    priority::Int32
-    status::UInt8
-    chore_mask::UInt8
-    selected_chore::Int16
-    pinned_input_mask::UInt32
-    selected_device::Ptr{parsec_device_module_t}
-    load::UInt64
-    repo_entry::Ptr{data_repo_entry_s}
-    locals::__parsec_diag_band_to_rect_read_subdiag_assignment_s
-    data::__parsec_diag_band_to_rect_read_subdiag_data_s
-end
-
-const __parsec_diag_band_to_rect_read_subdiag_task_t = __parsec_diag_band_to_rect_read_subdiag_task_s
-
-struct __parsec_diag_band_to_rect_read_diag_assignment_s
-    k::parsec_assignment_t
-    reserved::NTuple{19, parsec_assignment_t}
-end
-
-const __parsec_diag_band_to_rect_read_diag_parsec_assignment_t = __parsec_diag_band_to_rect_read_diag_assignment_s
-
-struct __parsec_diag_band_to_rect_read_diag_data_s
-    _f_A::parsec_data_pair_t
-    unused::NTuple{19, parsec_data_pair_t}
-end
-
-const __parsec_diag_band_to_rect_read_diag_data_t = __parsec_diag_band_to_rect_read_diag_data_s
-
-struct __parsec_diag_band_to_rect_read_diag_task_s
-    super::parsec_list_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    taskpool::Ptr{parsec_taskpool_t}
-    task_class::Ptr{parsec_task_class_t}
-    priority::Int32
-    status::UInt8
-    chore_mask::UInt8
-    selected_chore::Int16
-    pinned_input_mask::UInt32
-    selected_device::Ptr{parsec_device_module_t}
-    load::UInt64
-    repo_entry::Ptr{data_repo_entry_s}
-    locals::__parsec_diag_band_to_rect_read_diag_assignment_s
-    data::__parsec_diag_band_to_rect_read_diag_data_s
-end
-
-const __parsec_diag_band_to_rect_read_diag_task_t = __parsec_diag_band_to_rect_read_diag_task_s
-
-struct __parsec_diag_band_to_rect_convert_diag_assignment_s
-    k::parsec_assignment_t
-    reserved::NTuple{19, parsec_assignment_t}
-end
-
-const __parsec_diag_band_to_rect_convert_diag_parsec_assignment_t = __parsec_diag_band_to_rect_convert_diag_assignment_s
-
-struct __parsec_diag_band_to_rect_convert_diag_data_s
-    _f_B::parsec_data_pair_t
-    _f_D::parsec_data_pair_t
-    _f_SD::parsec_data_pair_t
-    unused::NTuple{17, parsec_data_pair_t}
-end
-
-const __parsec_diag_band_to_rect_convert_diag_data_t = __parsec_diag_band_to_rect_convert_diag_data_s
-
-struct __parsec_diag_band_to_rect_convert_diag_task_s
-    super::parsec_list_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    taskpool::Ptr{parsec_taskpool_t}
-    task_class::Ptr{parsec_task_class_t}
-    priority::Int32
-    status::UInt8
-    chore_mask::UInt8
-    selected_chore::Int16
-    pinned_input_mask::UInt32
-    selected_device::Ptr{parsec_device_module_t}
-    load::UInt64
-    repo_entry::Ptr{data_repo_entry_s}
-    locals::__parsec_diag_band_to_rect_convert_diag_assignment_s
-    data::__parsec_diag_band_to_rect_convert_diag_data_s
-end
-
-const __parsec_diag_band_to_rect_convert_diag_task_t = __parsec_diag_band_to_rect_convert_diag_task_s
-
-struct parsec_two_dim_td_table_elem_s
-    rank::UInt32
-    vpid::Int32
-    pos::Int32
-    data::Ptr{Cvoid}
-end
-
-const parsec_two_dim_td_table_elem_t = parsec_two_dim_td_table_elem_s
-
-struct parsec_two_dim_td_table_s
-    nbelem::Cint
-    elems::NTuple{1, parsec_two_dim_td_table_elem_t}
-end
-
-const parsec_two_dim_td_table_t = parsec_two_dim_td_table_s
-
-struct parsec_matrix_tabular_s
-    super::parsec_tiled_matrix_t
-    user_table::Cint
-    tiles_table::Ptr{parsec_two_dim_td_table_t}
-end
-
-const parsec_matrix_tabular_t = parsec_matrix_tabular_s
-
-function parsec_matrix_tabular_init(dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
-    ccall((:parsec_matrix_tabular_init, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, parsec_matrix_type_t, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Ptr{parsec_two_dim_td_table_t}), dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
-end
-
-function parsec_matrix_tabular_destroy(tdc)
-    ccall((:parsec_matrix_tabular_destroy, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t},), tdc)
-end
-
-function parsec_matrix_tabular_set_table(dc, table)
-    ccall((:parsec_matrix_tabular_set_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
-end
-
-function parsec_matrix_tabular_set_user_table(dc, table)
-    ccall((:parsec_matrix_tabular_set_user_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
-end
-
-function parsec_matrix_tabular_set_random_table(dc, seed)
-    ccall((:parsec_matrix_tabular_set_random_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Cuint), dc, seed)
-end
-
-function parsec_matrix_tabular_clone_table_structure(Src, Dst)
-    ccall((:parsec_matrix_tabular_clone_table_structure, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_matrix_tabular_t}), Src, Dst)
-end
-
-const two_dim_td_table_elem_t = parsec_two_dim_td_table_elem_t
-
-const two_dim_td_table_t = parsec_two_dim_td_table_t
-
-const two_dim_tabular_t = parsec_matrix_tabular_t
-
-function two_dim_tabular_init(dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
-    ccall((:two_dim_tabular_init, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, parsec_matrix_type_t, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Cuint, Ptr{parsec_two_dim_td_table_t}), dc, mtype, nodes, myrank, mb, nb, lm, ln, i, j, m, n, table)
-end
-
-function two_dim_tabular_destroy(tdc)
-    ccall((:two_dim_tabular_destroy, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t},), tdc)
-end
-
-function two_dim_tabular_set_table(dc, table)
-    ccall((:two_dim_tabular_set_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
-end
-
-function two_dim_tabular_set_user_table(dc, table)
-    ccall((:two_dim_tabular_set_user_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_two_dim_td_table_t}), dc, table)
-end
-
-function two_dim_tabular_set_random_table(dc, seed)
-    ccall((:two_dim_tabular_set_random_table, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Cuint), dc, seed)
-end
-
-function two_dim_td_table_clone_table_structure(Src, Dst)
-    ccall((:two_dim_td_table_clone_table_structure, libparsec), Cvoid, (Ptr{parsec_matrix_tabular_t}, Ptr{parsec_matrix_tabular_t}), Src, Dst)
-end
-
-struct parsec_matrix_sbc_s
-    super::parsec_tiled_matrix_t
-    mat::Ptr{Cvoid}
-    uplo::parsec_matrix_uplo_t
-    r::UInt16
-    diag_patterns::UInt16
-    extended::UInt8
-end
-
-const parsec_matrix_sbc_t = parsec_matrix_sbc_s
-
-function parsec_matrix_sbc_init(dc, mtype, myrank, mb, nb, lm, ln, i, j, m, n, nodes, r, uplo)
-    ccall((:parsec_matrix_sbc_init, libparsec), Cint, (Ptr{parsec_matrix_sbc_t}, parsec_matrix_type_t, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, parsec_matrix_uplo_t), dc, mtype, myrank, mb, nb, lm, ln, i, j, m, n, nodes, r, uplo)
-end
-
-function getsize(index, index_start, index_end, mb, size, dis)
-    ccall((:getsize, libparsec), Cint, (Cint, Cint, Cint, Cint, Cint, Cint), index, index_start, index_end, mb, size, dis)
-end
-
-function redistribute_distribution_num_cols(dc, size_col)
-    ccall((:redistribute_distribution_num_cols, libparsec), Cint, (Ptr{parsec_tiled_matrix_t}, Cint), dc, size_col)
-end
-
-function redistribute_pair_num_cols(dcY, dcT, size_col)
-    ccall((:redistribute_pair_num_cols, libparsec), Cint, (Ptr{parsec_tiled_matrix_t}, Ptr{parsec_tiled_matrix_t}, Cint), dcY, dcT, size_col)
-end
-
-function redistribute_region_is_stored(dc, size_row, size_col, disi, disj)
-    ccall((:redistribute_region_is_stored, libparsec), Cint, (Ptr{parsec_tiled_matrix_t}, Cint, Cint, Cint, Cint), dc, size_row, size_col, disi, disj)
-end
-
-function CORE_redistribute_dtd(T, Y, mb_Y, nb_Y, m_Y, n_Y, m_Y_start, m_Y_end, n_Y_start, n_Y_end, i_start, i_end, j_start, j_end, mb_T_inner, size_row, size_col, R, i_start_T, j_start_T)
-    ccall((:CORE_redistribute_dtd, libparsec), Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint), T, Y, mb_Y, nb_Y, m_Y, n_Y, m_Y_start, m_Y_end, n_Y_start, n_Y_end, i_start, i_end, j_start, j_end, mb_T_inner, size_row, size_col, R, i_start_T, j_start_T)
-end
-
-function CORE_redistribute_reshuffle_copy(T, Y, mb, nb, T_LDA, Y_LDA)
-    ccall((:CORE_redistribute_reshuffle_copy, libparsec), Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Cint, Cint, Cint, Cint), T, Y, mb, nb, T_LDA, Y_LDA)
-end
-
-struct subtile_desc_s
-    super::parsec_tiled_matrix_t
-    mat::Ptr{Cvoid}
-    vpid::Cint
-end
-
-const subtile_desc_t = subtile_desc_s
-
-function subtile_desc_create(tdesc, mt, nt, mb, nb, i, j, m, n)
-    ccall((:subtile_desc_create, libparsec), Ptr{subtile_desc_t}, (Ptr{parsec_tiled_matrix_t}, Cint, Cint, Cint, Cint, Cint, Cint, Cint, Cint), tdesc, mt, nt, mb, nb, i, j, m, n)
-end
-
-struct parsec_matrix_sym_block_cyclic_band_s
-    super::parsec_tiled_matrix_t
-    band::parsec_matrix_block_cyclic_t
-    off_band::parsec_matrix_sym_block_cyclic_t
-    band_size::Cuint
-end
-
-const parsec_matrix_sym_block_cyclic_band_t = parsec_matrix_sym_block_cyclic_band_s
-
-function parsec_matrix_sym_block_cyclic_band_init(desc, nodes, myrank, band_size)
-    ccall((:parsec_matrix_sym_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_sym_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
-end
-
-const sym_two_dim_block_cyclic_band_t = parsec_matrix_sym_block_cyclic_band_t
-
-function sym_two_dim_block_cyclic_band_init(desc, nodes, myrank, band_size)
-    ccall((:sym_two_dim_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_sym_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
-end
-
-struct parsec_matrix_block_cyclic_band_s
-    super::parsec_tiled_matrix_t
-    band::parsec_matrix_block_cyclic_t
-    off_band::parsec_matrix_block_cyclic_t
-    band_size::Cuint
-end
-
-const parsec_matrix_block_cyclic_band_t = parsec_matrix_block_cyclic_band_s
-
-function parsec_matrix_block_cyclic_band_init(desc, nodes, myrank, band_size)
-    ccall((:parsec_matrix_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
-end
-
-const two_dim_block_cyclic_band_t = parsec_matrix_block_cyclic_band_t
-
-function two_dim_block_cyclic_band_init(desc, nodes, myrank, band_size)
-    ccall((:two_dim_block_cyclic_band_init, libparsec), Cvoid, (Ptr{parsec_matrix_block_cyclic_band_t}, Cint, Cint, Cint), desc, nodes, myrank, band_size)
-end
-
-@cenum parsec_vector_two_dim_cyclic_distrib_t::UInt32 begin
-    PARSEC_VECTOR_DISTRIB_ROW = 0
-    PARSEC_VECTOR_DISTRIB_COL = 1
-    PARSEC_VECTOR_DISTRIB_DIAG = 2
-end
-
-struct parsec_vector_two_dim_cyclic_t_s
-    super::parsec_tiled_matrix_t
-    grid::parsec_grid_2Dcyclic_t
-    distrib::parsec_vector_two_dim_cyclic_distrib_t
-    lcm::Cint
-    mat::Ptr{Cvoid}
-end
-
-const parsec_vector_two_dim_cyclic_t = parsec_vector_two_dim_cyclic_t_s
-
-function parsec_vector_two_dim_cyclic_init(vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
-    ccall((:parsec_vector_two_dim_cyclic_init, libparsec), Cvoid, (Ptr{parsec_vector_two_dim_cyclic_t}, parsec_matrix_type_t, parsec_vector_two_dim_cyclic_distrib_t, Cint, Cint, Cint, Cint, Cint, Cint, Cint), vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
-end
-
-@cenum vector_distrib::UInt32 begin
-    matrix_VectorRow = 0
-    matrix_VectorCol = 1
-    matrix_VectorDiag = 2
-end
-
-const vector_distrib_t = vector_distrib
-
-const vector_two_dim_cyclic_t = parsec_vector_two_dim_cyclic_t
-
-function vector_two_dim_cyclic_init(vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
-    ccall((:vector_two_dim_cyclic_init, libparsec), Cvoid, (Ptr{parsec_vector_two_dim_cyclic_t}, parsec_matrix_type_t, parsec_vector_two_dim_cyclic_distrib_t, Cint, Cint, Cint, Cint, Cint, Cint, Cint), vdesc, mtype, distrib, myrank, mb, lm, i, m, P, Q)
-end
-
-# typedef int ( * parsec_datatype_module_size_fn_t ) ( parsec_datatype_t type , int * size )
-const parsec_datatype_module_size_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_extent_fn_t ) ( parsec_datatype_t type , ptrdiff_t * lb , ptrdiff_t * extent )
-const parsec_datatype_module_extent_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_free_fn_t ) ( parsec_datatype_t * type )
-const parsec_datatype_module_free_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_contiguous_fn_t ) ( int count , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_contiguous_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_vector_fn_t ) ( int count , int blocklength , int stride , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_vector_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_hvector_fn_t ) ( int count , int blocklength , ptrdiff_t stride , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_hvector_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_indexed_fn_t ) ( int count , const int array_of_blocklengths [ ] , const int array_of_displacements [ ] , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_indexed_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_indexed_block_fn_t ) ( int count , int blocklength , const int array_of_displacements [ ] , parsec_datatype_t oldtype , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_indexed_block_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_struct_fn_t ) ( int count , const int array_of_blocklengths [ ] , const ptrdiff_t array_of_displacements [ ] , const parsec_datatype_t array_of_types [ ] , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_struct_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_create_resized_fn_t ) ( parsec_datatype_t oldtype , ptrdiff_t lb , ptrdiff_t extent , parsec_datatype_t * newtype )
-const parsec_datatype_module_create_resized_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_contiguous_fn_t ) ( parsec_datatype_t type )
-const parsec_datatype_module_contiguous_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_datatype_module_contiguous_in_order_fn_t ) ( parsec_datatype_t type )
-const parsec_datatype_module_contiguous_in_order_fn_t = Ptr{Cvoid}
-
-struct parsec_datatype_module_s
-    size::parsec_datatype_module_size_fn_t
-    extent::parsec_datatype_module_extent_fn_t
-    free::parsec_datatype_module_free_fn_t
-    create_contiguous::parsec_datatype_module_create_contiguous_fn_t
-    create_vector::parsec_datatype_module_create_vector_fn_t
-    create_hvector::parsec_datatype_module_create_hvector_fn_t
-    create_indexed::parsec_datatype_module_create_indexed_fn_t
-    create_indexed_block::parsec_datatype_module_create_indexed_block_fn_t
-    create_struct::parsec_datatype_module_create_struct_fn_t
-    create_resized::parsec_datatype_module_create_resized_fn_t
-    contiguous::parsec_datatype_module_contiguous_fn_t
-    contiguous_in_order::parsec_datatype_module_contiguous_in_order_fn_t
-end
-
-const parsec_datatype_module_t = parsec_datatype_module_s
-
-function parsec_datatype_module_install(_module)
-    ccall((:parsec_datatype_module_install, libparsec), Cint, (Ptr{parsec_datatype_module_t},), _module)
-end
-
-function parsec_datatype_module_uninstall()
-    ccall((:parsec_datatype_module_uninstall, libparsec), Cint, ())
-end
-
-struct parsec_profiling_shmem_s
-    nb_xml_pages::Cint
-    nb_node_pages::Cint
-    nb_vp_pages::Cint
-    nb_eu_pages::Cint
-    nb_vp::Cint
-    nb_eu::Cint
-    first_node::Cint
-    first_vp::Cint
-    first_eu::Cint
-    xml_sz::Csize_t
-    header::Ptr{Cchar}
-    shm_fd::Cint
-    shmem_name::Ptr{Cchar}
-    buffer::Ptr{Cvoid}
-    nb_pages::Cint
-end
-
-const parsec_profiling_shmem_t = parsec_profiling_shmem_s
-
-@cenum parsec_profiling_datatype_t::UInt32 begin
-    PROPERTIES_INT32 = 0
-    PROPERTIES_INT64 = 1
-    PROPERTIES_FLOAT = 2
-    PROPERTIES_DOUBLE = 3
-    PROPERTIES_ULONGLONG = 4
-    PROPERTIES_QUAD = 5
-    PROPERTIES_UNKNOWN = 6
-end
-
-struct var"##Ctag#590"
-    data::NTuple{8, UInt8}
-end
-
-function Base.getproperty(x::Ptr{var"##Ctag#590"}, f::Symbol)
-    f === :inline_func_int32 && return Ptr{parsec_expr_op_int32_inline_func_t}(x + 0)
-    f === :inline_func_int64 && return Ptr{parsec_expr_op_int64_inline_func_t}(x + 0)
-    f === :inline_func_float && return Ptr{parsec_expr_op_float_inline_func_t}(x + 0)
-    f === :inline_func_double && return Ptr{parsec_expr_op_double_inline_func_t}(x + 0)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::var"##Ctag#590", f::Symbol)
-    r = Ref{var"##Ctag#590"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#590"}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{var"##Ctag#590"}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::var"##Ctag#590", private::Bool = false)
-    (:inline_func_int32, :inline_func_int64, :inline_func_float, :inline_func_double, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-struct parsec_property_function_s
-    data::NTuple{24, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_property_function_s}, f::Symbol)
-    f === :offset && return Ptr{Csize_t}(x + 0)
-    f === :type && return Ptr{parsec_profiling_datatype_t}(x + 8)
-    f === :func && return Ptr{var"##Ctag#590"}(x + 16)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_property_function_s, f::Symbol)
-    r = Ref{parsec_property_function_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_property_function_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_property_function_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_property_function_s, private::Bool = false)
-    (:offset, :type, :func, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_property_function_t = parsec_property_function_s
-
-@cenum parsec_profiling_index_t::Int32 begin
-    PROFILING_UNINITIALIZED = -1
-    PROFILING_PER_NODE = 0
-    PROFILING_PER_VP = 1
-    PROFILING_PER_EU = 2
-    PROFILING_MAX_IDX = 3
-end
-
-struct parsec_profiling_property_s
-    data::NTuple{72, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_profiling_property_s}, f::Symbol)
-    f === :super && return Ptr{parsec_hash_table_item_t}(x + 0)
-    f === :type && return Ptr{parsec_profiling_index_t}(x + 24)
-    f === :accumulate && return Ptr{Cint}(x + 28)
-    f === :event && return Ptr{PARSEC_PINS_FLAG}(x + 32)
-    f === :freq && return Ptr{Cint}(x + 36)
-    f === :counter && return Ptr{Cint}(x + 40)
-    f === :state && return Ptr{Cint}(x + 44)
-    f === :func && return Ptr{parsec_property_function_t}(x + 48)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_profiling_property_s, f::Symbol)
-    r = Ref{parsec_profiling_property_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_profiling_property_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_profiling_property_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_profiling_property_s, private::Bool = false)
-    (:super, :type, :accumulate, :event, :freq, :counter, :state, :func, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_profiling_property_t = parsec_profiling_property_s
-
-struct parsec_profiling_task_class_s
-    super::parsec_hash_table_item_t
-    properties::parsec_hash_table_t
-end
-
-const parsec_profiling_task_class_t = parsec_profiling_task_class_s
-
-struct parsec_profiling_namespace_s
-    super::parsec_hash_table_item_t
-    task_classes::parsec_hash_table_t
-end
-
-const parsec_profiling_namespace_t = parsec_profiling_namespace_s
-
-# typedef parsec_hash_table_item_t * ( * create_bucket_fn ) ( char * )
-const create_bucket_fn = Ptr{Cvoid}
-
-struct parsec_profiling_node_s
-    parent::Ptr{Cvoid} # parent::Ptr{parsec_profiling_node_t}
-    left::Ptr{Cvoid} # left::Ptr{parsec_profiling_node_t}
-    right::Ptr{Cvoid} # right::Ptr{parsec_profiling_node_t}
-    next_sibling::Ptr{Cvoid} # next_sibling::Ptr{parsec_profiling_node_t}
-    depth::Cint
-    wildcard::Cint
-    str::Ptr{Cchar}
-    bucket::Ptr{parsec_hash_table_item_t}
-    ht::Ptr{parsec_hash_table_t}
-    new_bucket::create_bucket_fn
-end
-
-function Base.getproperty(x::parsec_profiling_node_s, f::Symbol)
-    f === :parent && return Ptr{parsec_profiling_node_t}(getfield(x, f))
-    f === :left && return Ptr{parsec_profiling_node_t}(getfield(x, f))
-    f === :right && return Ptr{parsec_profiling_node_t}(getfield(x, f))
-    f === :next_sibling && return Ptr{parsec_profiling_node_t}(getfield(x, f))
-    return getfield(x, f)
-end
-
-const parsec_profiling_node_t = parsec_profiling_node_s
-
-struct parsec_profiling_tree_s
-    root::Ptr{parsec_profiling_node_t}
-    depth::Cint
-    first_nodes::Ptr{Ptr{parsec_profiling_node_t}}
-end
-
-const parsec_profiling_tree_t = parsec_profiling_tree_s
-
-struct parsec_profiling_dictionary_s
-    properties::parsec_hash_table_t
-    version::Cint
-    running::Cint
-    context::Ptr{parsec_context_t}
-    tree::Ptr{parsec_profiling_tree_t}
-    shmem::Ptr{parsec_profiling_shmem_t}
-end
-
-const parsec_profiling_dictionary_t = parsec_profiling_dictionary_s
-
-function parsec_profiling_dictionary_init(master_context, num_modules, modules)
-    ccall((:parsec_profiling_dictionary_init, libparsec), Cint, (Ptr{parsec_context_t}, Cint, Ptr{Ptr{parsec_pins_module_t}}), master_context, num_modules, modules)
-end
-
-function parsec_profiling_dictionary_free()
-    ccall((:parsec_profiling_dictionary_free, libparsec), Cint, ())
-end
-
-function parsec_profiling_find_profiling_task_class(ns_name, tc_name)
-    ccall((:parsec_profiling_find_profiling_task_class, libparsec), Ptr{parsec_profiling_task_class_t}, (Ptr{Cchar}, Ptr{Cchar}), ns_name, tc_name)
-end
-
-function parsec_profiling_find_property(tc, pr)
-    ccall((:parsec_profiling_find_property, libparsec), Ptr{parsec_profiling_property_t}, (Ptr{parsec_profiling_task_class_t}, Ptr{Cchar}), tc, pr)
-end
-
-function parsec_profiling_add_taskpool_properties(h)
-    ccall((:parsec_profiling_add_taskpool_properties, libparsec), Cint, (Ptr{parsec_taskpool_t},), h)
-end
-
-function parsec_profiling_register_property(func, namespace, task_class, property, who, accumulative)
-    ccall((:parsec_profiling_register_property, libparsec), Cint, (Ptr{parsec_property_function_t}, Ptr{Cchar}, Ptr{Cchar}, Ptr{Cchar}, parsec_profiling_index_t, Cint), func, namespace, task_class, property, who, accumulative)
-end
-
-function parsec_profiling_evaluate_property(item, cb_data)
-    ccall((:parsec_profiling_evaluate_property, libparsec), Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), item, cb_data)
-end
-
-# typedef void ( * parsec_hbbuffer_parent_push_fct_t ) ( void * store , parsec_list_item_t * elt , int32_t distance )
-const parsec_hbbuffer_parent_push_fct_t = Ptr{Cvoid}
-
-struct parsec_hbbuffer_s
-    size::Csize_t
-    ideal_fill::Csize_t
-    assoc_core_num::Cuint
-    parent_store::Ptr{Cvoid}
-    parent_push_fct::parsec_hbbuffer_parent_push_fct_t
-    items::NTuple{1, Ptr{parsec_list_item_t}}
-end
-
-const parsec_hbbuffer_t = parsec_hbbuffer_s
-
-function parsec_hbbuffer_new(size, ideal_fill, parent_push_fct, parent_store)
-    ccall((:parsec_hbbuffer_new, libparsec), Ptr{parsec_hbbuffer_t}, (Csize_t, Csize_t, parsec_hbbuffer_parent_push_fct_t, Ptr{Cvoid}), size, ideal_fill, parent_push_fct, parent_store)
-end
-
-function parsec_hbbuffer_destruct(b)
-    ccall((:parsec_hbbuffer_destruct, libparsec), Cvoid, (Ptr{parsec_hbbuffer_t},), b)
-end
-
-function parsec_hbbuffer_push_all(b, elt, distance)
-    ccall((:parsec_hbbuffer_push_all, libparsec), Cvoid, (Ptr{parsec_hbbuffer_t}, Ptr{parsec_list_item_t}, Int32), b, elt, distance)
-end
-
-function parsec_hbbuffer_push_all_by_priority(b, list, distance)
-    ccall((:parsec_hbbuffer_push_all_by_priority, libparsec), Cvoid, (Ptr{parsec_hbbuffer_t}, Ptr{parsec_list_item_t}, Int32), b, list, distance)
-end
-
-function parsec_hbbuffer_is_empty(b)
-    ccall((:parsec_hbbuffer_is_empty, libparsec), Cint, (Ptr{parsec_hbbuffer_t},), b)
-end
-
-function parsec_hbbuffer_pop_best(b, priority_offset)
-    ccall((:parsec_hbbuffer_pop_best, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_hbbuffer_t}, off_t), b, priority_offset)
-end
-
-function parsec_hbbuffer_approx_occupency(b)
-    ccall((:parsec_hbbuffer_approx_occupency, libparsec), Clonglong, (Ptr{parsec_hbbuffer_t},), b)
-end
-
-struct parsec_obj_freelist_s
-    super::parsec_obj_allocator_t
-    lifo::Ptr{parsec_lifo_t}
-    elt_size::Csize_t
-    nb_elt::Int32
-end
-
-const parsec_obj_freelist_t = parsec_obj_freelist_s
-
-function parsec_obj_freelist_construct(freelist, elt_size)
-    ccall((:parsec_obj_freelist_construct, libparsec), Cint, (Ptr{parsec_obj_freelist_t}, Csize_t), freelist, elt_size)
-end
-
-struct parsec_dtd_task_param_s
-    arg_size::Cint
-    op_type::parsec_dtd_op_t
-    pointer_to_tile::Ptr{Cvoid}
-end
-
-const parsec_dtd_task_param_t = parsec_dtd_task_param_s
-
-struct parsec_dtd_dep_info_s
-    flow_index::UInt8
-    task::Ptr{parsec_dtd_task_t}
-end
-
-const parsec_dtd_dep_info_t = parsec_dtd_dep_info_s
-
-struct parsec_dtd_flow_info_s
-    arena_index::Int16
-    op_type::Cint
-    flags::Cint
-    tile::Ptr{parsec_dtd_tile_t}
-end
-
-const parsec_dtd_flow_info_t = parsec_dtd_flow_info_s
-
-struct parsec_dtd_task_flow_s
-    parent::parsec_dtd_dep_info_t
-    desc::parsec_dtd_dep_info_t
-    flow::parsec_dtd_flow_info_t
-    rank_sent_to::Ptr{UInt32}
-end
-
-const parsec_dtd_task_flow_t = parsec_dtd_task_flow_s
-
-function parsec_barrier_init(barrier, pthread_mutex_attr, count)
-    ccall((:parsec_barrier_init, libparsec), Cint, (Ptr{parsec_barrier_t}, Ptr{Cvoid}, Cuint), barrier, pthread_mutex_attr, count)
-end
-
-function parsec_barrier_wait(barrier)
-    ccall((:parsec_barrier_wait, libparsec), Cint, (Ptr{parsec_barrier_t},), barrier)
-end
-
-function parsec_barrier_destroy(barrier)
-    ccall((:parsec_barrier_destroy, libparsec), Cint, (Ptr{parsec_barrier_t},), barrier)
-end
-
-struct parsec_heap_s
-    top::Ptr{parsec_list_item_t}
-    size::Csize_t
-    comp_offset::Csize_t
-    seq_offset::Csize_t
-    next_seq::UInt64
-end
-
-const parsec_binheap_t = parsec_heap_s
-
-function parsec_heap_init(heap, comp_offset, seq_offset)
-    ccall((:parsec_heap_init, libparsec), Cvoid, (Ptr{parsec_binheap_t}, Csize_t, Csize_t), heap, comp_offset, seq_offset)
-end
-
-function parsec_heap_fini(heap)
-    ccall((:parsec_heap_fini, libparsec), Cvoid, (Ptr{parsec_binheap_t},), heap)
-end
-
-function parsec_heap_is_empty(heap)
-    ccall((:parsec_heap_is_empty, libparsec), Cint, (Ptr{parsec_binheap_t},), heap)
-end
-
-function parsec_heap_size(heap)
-    ccall((:parsec_heap_size, libparsec), Csize_t, (Ptr{parsec_binheap_t},), heap)
-end
-
-function parsec_heap_peek(heap)
-    ccall((:parsec_heap_peek, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_binheap_t},), heap)
-end
-
-function parsec_heap_push(heap, item)
-    ccall((:parsec_heap_push, libparsec), Cint, (Ptr{parsec_binheap_t}, Ptr{parsec_list_item_t}), heap, item)
-end
-
-function parsec_heap_pop(heap)
-    ccall((:parsec_heap_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_binheap_t},), heap)
-end
-
-function parsec_heap_push_chain(heap, chain)
-    ccall((:parsec_heap_push_chain, libparsec), Cint, (Ptr{parsec_binheap_t}, Ptr{parsec_list_item_t}), heap, chain)
-end
-
-function parsec_obj_freelist_destruct(freelist)
-    ccall((:parsec_obj_freelist_destruct, libparsec), Int32, (Ptr{parsec_obj_freelist_t},), freelist)
-end
-
-# typedef int ( * parsec_complete_stage_function_t ) ( parsec_device_gpu_module_t * gpu_device , parsec_gpu_task_t * * gpu_task , parsec_gpu_exec_stream_t * gpu_stream )
-const parsec_complete_stage_function_t = Ptr{Cvoid}
-
-# typedef int ( parsec_stage_in_function_t ) ( parsec_gpu_task_t * gtask , uint32_t flow_mask , parsec_gpu_exec_stream_t * gpu_stream )
-const parsec_stage_in_function_t = Cvoid
-
-# typedef int ( parsec_stage_out_function_t ) ( parsec_gpu_task_t * gtask , uint32_t flow_mask , parsec_gpu_exec_stream_t * gpu_stream )
-const parsec_stage_out_function_t = Cvoid
-
-struct parsec_gpu_task_s
-    data::NTuple{152, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_gpu_task_s}, f::Symbol)
-    f === :list_item && return Ptr{parsec_list_item_t}(x + 0)
-    f === :priority && return Ptr{Int32}(x + 48)
-    f === :heap_seq && return Ptr{UInt64}(x + 56)
-    f === :task_type && return Ptr{UInt16}(x + 64)
-    f === :pushout && return Ptr{UInt32}(x + 68)
-    f === :data_out_readers && return Ptr{UInt32}(x + 72)
-    f === :data_out_writers && return Ptr{UInt32}(x + 76)
-    f === :last_status && return Ptr{Int32}(x + 80)
-    f === :again_count && return Ptr{Int32}(x + 84)
-    f === :submit && return Ptr{parsec_advance_task_function_t}(x + 88)
-    f === :complete_stage && return Ptr{parsec_complete_stage_function_t}(x + 96)
-    f === :stage_in && return Ptr{Ptr{parsec_stage_in_function_t}}(x + 104)
-    f === :stage_out && return Ptr{Ptr{parsec_stage_out_function_t}}(x + 112)
-    f === :ec && return Ptr{Ptr{parsec_task_t}}(x + 120)
-    f === :last_data_check_epoch && return Ptr{UInt64}(x + 128)
-    f === :nb_flows && return Ptr{UInt32}(x + 136)
-    f === :flow_info && return Ptr{Ptr{parsec_gpu_flow_info_t}}(x + 144)
-    f === :copy && return Ptr{Ptr{parsec_data_copy_t}}(x + 120)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_gpu_task_s, f::Symbol)
-    r = Ref{parsec_gpu_task_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_gpu_task_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_gpu_task_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_gpu_task_s, private::Bool = false)
-    (:list_item, :priority, :heap_seq, :task_type, :pushout, :data_out_readers, :data_out_writers, :last_status, :again_count, :submit, :complete_stage, :stage_in, :stage_out, :ec, :last_data_check_epoch, :nb_flows, :flow_info, :copy, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_gpu_task_t = parsec_gpu_task_s
-
-struct parsec_gpu_workspace_s
-    workspace::NTuple{2, Ptr{Cvoid}}
-    stack_head::Cint
-    total_workspace::Cint
-end
-
-const parsec_gpu_workspace_t = parsec_gpu_workspace_s
-
-struct parsec_gpu_exec_stream_s
-    tasks::Ptr{Ptr{parsec_gpu_task_s}}
-    name::Ptr{Cchar}
-    max_events::Int32
-    executed::Int32
-    start::Int32
-    _end::Int32
-    fifo_pending::Ptr{parsec_list_t}
-    fifo_batch::Ptr{parsec_list_t}
-    workspace::Ptr{parsec_gpu_workspace_t}
-    infos::parsec_info_object_array_t
-end
-
-const parsec_gpu_exec_stream_t = parsec_gpu_exec_stream_s
-
-# typedef int ( * parsec_device_set_device_fn_t ) ( struct parsec_device_gpu_module_s * gpu )
-const parsec_device_set_device_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_memcpy_async_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , void * dest , void * source , size_t bytes , parsec_device_transfer_direction_t direction )
-const parsec_device_memcpy_async_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_memcpy_multi_async_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , void * * dsts , void * * srcs , size_t * sizes , parsec_device_transfer_direction_t * directions , int nb_items )
-const parsec_device_memcpy_multi_async_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_event_query_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , int32_t event_idx )
-const parsec_device_event_query_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_event_record_fn_t ) ( struct parsec_device_gpu_module_s * gpu , struct parsec_gpu_exec_stream_s * gpu_stream , int32_t event_idx )
-const parsec_device_event_record_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_memory_info_fn_t ) ( struct parsec_device_gpu_module_s * gpu , size_t * free_mem , size_t * total_mem )
-const parsec_device_memory_info_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_memory_allocate_fn_t ) ( struct parsec_device_gpu_module_s * gpu , size_t bytes , void * * addr )
-const parsec_device_memory_allocate_fn_t = Ptr{Cvoid}
-
-# typedef int ( * parsec_device_memory_free_fn_t ) ( struct parsec_device_gpu_module_s * gpu , void * addr )
-const parsec_device_memory_free_fn_t = Ptr{Cvoid}
-
-# typedef void * ( * parsec_device_find_incarnation_fn_t ) ( parsec_device_gpu_module_t * gpu_device , const char * fname )
-const parsec_device_find_incarnation_fn_t = Ptr{Cvoid}
-
-struct segment
-    super::parsec_list_item_t
-    status::Cint
-    nb_units::Cint
-    nb_prev::Cint
-end
-
-const segment_t = segment
-
-@cenum parsec_rbtree_color_e::UInt32 begin
-    PARSEC_RBTREE_RED = 0
-    PARSEC_RBTREE_BLACK = 1
-end
-
-struct parsec_rbtree_node_t
-    super::parsec_list_item_t
-    color::parsec_rbtree_color_e
-    parent::Ptr{parsec_rbtree_node_t}
-end
-
-struct parsec_rbtree_t
-    nil_element::parsec_rbtree_node_t
-    root::Ptr{parsec_rbtree_node_t}
-    nil::Ptr{parsec_rbtree_node_t}
-    comp_offset::Csize_t
-end
-
-struct zone_malloc_s
-    data::NTuple{176, UInt8}
-end
-
-function Base.getproperty(x::Ptr{zone_malloc_s}, f::Symbol)
-    f === :base && return Ptr{Ptr{Cchar}}(x + 0)
-    f === :segments && return Ptr{Ptr{segment_t}}(x + 8)
-    f === :unit_size && return Ptr{Csize_t}(x + 16)
-    f === :max_segment && return Ptr{Cint}(x + 24)
-    f === :next_tid && return Ptr{Cint}(x + 28)
-    f === :lock && return Ptr{parsec_atomic_lock_t}(x + 32)
-    f === :rbtree && return Ptr{parsec_rbtree_t}(x + 40)
-    f === :rbtree_free_list && return Ptr{parsec_lifo_t}(x + 128)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::zone_malloc_s, f::Symbol)
-    r = Ref{zone_malloc_s}(x)
-    ptr = Base.unsafe_convert(Ptr{zone_malloc_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{zone_malloc_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::zone_malloc_s, private::Bool = false)
-    (:base, :segments, :unit_size, :max_segment, :next_tid, :lock, :rbtree, :rbtree_free_list, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-struct parsec_device_gpu_module_s
-    data::NTuple{848, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_device_gpu_module_s}, f::Symbol)
-    f === :super && return Ptr{parsec_device_module_t}(x + 0)
-    f === :set_device && return Ptr{parsec_device_set_device_fn_t}(x + 352)
-    f === :memcpy_async && return Ptr{parsec_device_memcpy_async_fn_t}(x + 360)
-    f === :memcpy_multi_async && return Ptr{parsec_device_memcpy_multi_async_fn_t}(x + 368)
-    f === :event_query && return Ptr{parsec_device_event_query_fn_t}(x + 376)
-    f === :event_record && return Ptr{parsec_device_event_record_fn_t}(x + 384)
-    f === :memory_info && return Ptr{parsec_device_memory_info_fn_t}(x + 392)
-    f === :memory_allocate && return Ptr{parsec_device_memory_allocate_fn_t}(x + 400)
-    f === :memory_free && return Ptr{parsec_device_memory_free_fn_t}(x + 408)
-    f === :find_incarnation && return Ptr{parsec_device_find_incarnation_fn_t}(x + 416)
-    f === :max_exec_streams && return Ptr{UInt8}(x + 424)
-    f === :num_exec_streams && return Ptr{UInt8}(x + 425)
-    f === :peer_access_mask && return Ptr{Int16}(x + 426)
-    f === :mutex && return Ptr{Int32}(x + 428)
-    f === :data_avail_epoch && return Ptr{UInt64}(x + 432)
-    f === :gpu_mem_lru && return Ptr{parsec_list_t}(x + 440)
-    f === :gpu_mem_owned_lru && return Ptr{parsec_list_t}(x + 520)
-    f === :starved_tasks && return Ptr{parsec_list_t}(x + 600)
-    f === :pending && return Ptr{parsec_lifo_t}(x + 688)
-    f === :pending_heap && return Ptr{parsec_binheap_t}(x + 736)
-    f === :memory && return Ptr{Ptr{zone_malloc_s}}(x + 776)
-    f === :data_copy_freelist && return Ptr{parsec_obj_freelist_t}(x + 784)
-    f === :exec_stream && return Ptr{Ptr{Ptr{parsec_gpu_exec_stream_t}}}(x + 824)
-    f === :mem_block_size && return Ptr{Csize_t}(x + 832)
-    f === :mem_nb_blocks && return Ptr{Int64}(x + 840)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_device_gpu_module_s, f::Symbol)
-    r = Ref{parsec_device_gpu_module_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_device_gpu_module_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_device_gpu_module_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_device_gpu_module_s, private::Bool = false)
-    (:super, :set_device, :memcpy_async, :memcpy_multi_async, :event_query, :event_record, :memory_info, :memory_allocate, :memory_free, :find_incarnation, :max_exec_streams, :num_exec_streams, :peer_access_mask, :mutex, :data_avail_epoch, :gpu_mem_lru, :gpu_mem_owned_lru, :starved_tasks, :pending, :pending_heap, :memory, :data_copy_freelist, :exec_stream, :mem_block_size, :mem_nb_blocks, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_device_gpu_module_t = parsec_device_gpu_module_s
-
-@cenum parsec_gpu_task_batch_action_e::UInt32 begin
-    PARSEC_GPU_TASK_BATCH_ACCEPT = 0
-    PARSEC_GPU_TASK_BATCH_REJECT = 1
-    PARSEC_GPU_TASK_BATCH_STOP = 2
-end
-
-const parsec_gpu_task_batch_action_t = parsec_gpu_task_batch_action_e
-
-# typedef int ( * parsec_gpu_task_batch_cb_t ) ( parsec_gpu_task_t * candidate , parsec_gpu_task_t * batch_head , void * callback_data )
-const parsec_gpu_task_batch_cb_t = Ptr{Cvoid}
-
-@cenum parsec_gpu_task_split_action_e::UInt32 begin
-    PARSEC_GPU_TASK_SPLIT_KEEP = 0
-    PARSEC_GPU_TASK_SPLIT_RETURN = 1
-    PARSEC_GPU_TASK_SPLIT_STOP = 2
-end
-
-const parsec_gpu_task_split_action_t = parsec_gpu_task_split_action_e
-
-# typedef int ( * parsec_gpu_task_split_cb_t ) ( parsec_gpu_task_t * member , parsec_gpu_task_t * batch_head , void * callback_data )
-const parsec_gpu_task_split_cb_t = Ptr{Cvoid}
-
-struct parsec_gpu_flow_info_s
-    flow::Ptr{parsec_flow_t}
-    flow_span::Csize_t
-    flow_dc::Ptr{parsec_data_collection_t}
-    source::Ptr{parsec_data_copy_t}
-end
-
-const parsec_gpu_flow_info_t = parsec_gpu_flow_info_s
-
-struct parsec_gpu_dsl_task_s
-    data::NTuple{792, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_gpu_dsl_task_s}, f::Symbol)
-    f === :super && return Ptr{parsec_gpu_task_t}(x + 0)
-    f === :flows && return Ptr{NTuple{20, parsec_gpu_flow_info_t}}(x + 152)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_gpu_dsl_task_s, f::Symbol)
-    r = Ref{parsec_gpu_dsl_task_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_gpu_dsl_task_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_gpu_dsl_task_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_gpu_dsl_task_s, private::Bool = false)
-    (:super, :flows, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_gpu_dsl_task_t = parsec_gpu_dsl_task_s
-
-@cenum parsec_device_transfer_direction_e::UInt32 begin
-    parsec_device_gpu_transfer_direction_h2d = 0
-    parsec_device_gpu_transfer_direction_d2h = 1
-    parsec_device_gpu_transfer_direction_d2d = 2
-end
-
-const parsec_device_transfer_direction_t = parsec_device_transfer_direction_e
-
-function parsec_device_dump_exec_stream(exec_stream)
-    ccall((:parsec_device_dump_exec_stream, libparsec), Cvoid, (Ptr{parsec_gpu_exec_stream_t},), exec_stream)
-end
-
-function parsec_device_dump_gpu_state(gpu_device)
-    ccall((:parsec_device_dump_gpu_state, libparsec), Cvoid, (Ptr{parsec_device_gpu_module_t},), gpu_device)
-end
-
-const parsec_gpu_data_copy_t = parsec_data_copy_t
-
-function parsec_device_push_workspace(gpu_device, gpu_stream)
-    ccall((:parsec_device_push_workspace, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_exec_stream_t}), gpu_device, gpu_stream)
-end
-
-function parsec_device_pop_workspace(gpu_device, gpu_stream, size)
-    ccall((:parsec_device_pop_workspace, libparsec), Ptr{Cvoid}, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_exec_stream_t}, Csize_t), gpu_device, gpu_stream, size)
-end
-
-function parsec_device_free_workspace(gpu_device)
-    ccall((:parsec_device_free_workspace, libparsec), Cint, (Ptr{parsec_device_gpu_module_t},), gpu_device)
-end
-
-function parsec_gpu_create_w2r_task(gpu_device, es)
-    ccall((:parsec_gpu_create_w2r_task, libparsec), Ptr{parsec_gpu_task_t}, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_execution_stream_t}), gpu_device, es)
-end
-
-function parsec_gpu_complete_w2r_task(gpu_device, w2r_task, es)
-    ccall((:parsec_gpu_complete_w2r_task, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_task_t}, Ptr{parsec_execution_stream_t}), gpu_device, w2r_task, es)
-end
-
-function parsec_gpu_task_collect_batch(gpu_stream, batch_head, callback, callback_data)
-    ccall((:parsec_gpu_task_collect_batch, libparsec), Cint, (Ptr{parsec_gpu_exec_stream_t}, Ptr{parsec_gpu_task_t}, parsec_gpu_task_batch_cb_t, Ptr{Cvoid}), gpu_stream, batch_head, callback, callback_data)
-end
-
-function parsec_gpu_task_split_batch(gpu_stream, batch_head, callback, callback_data)
-    ccall((:parsec_gpu_task_split_batch, libparsec), Cint, (Ptr{parsec_gpu_exec_stream_t}, Ptr{parsec_gpu_task_t}, parsec_gpu_task_split_cb_t, Ptr{Cvoid}), gpu_stream, batch_head, callback, callback_data)
-end
-
-function parsec_device_enable_debug()
-    ccall((:parsec_device_enable_debug, libparsec), Cvoid, ())
-end
-
-function parsec_device_describe_gpu_task(tmp, len, gpu_task)
-    ccall((:parsec_device_describe_gpu_task, libparsec), Ptr{Cchar}, (Ptr{Cchar}, Csize_t, Ptr{parsec_gpu_task_t}), tmp, len, gpu_task)
-end
-
-function parsec_device_memory_reserve(gpu_device, memory_percentage, number_blocks, eltsize)
-    ccall((:parsec_device_memory_reserve, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Cint, Cint, Csize_t), gpu_device, memory_percentage, number_blocks, eltsize)
-end
-
-function parsec_device_attach(device, context)
-    ccall((:parsec_device_attach, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_context_t}), device, context)
-end
-
-function parsec_device_detach(device, context)
-    ccall((:parsec_device_detach, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_context_t}), device, context)
-end
-
-function parsec_device_taskpool_register(device, tp)
-    ccall((:parsec_device_taskpool_register, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_taskpool_t}), device, tp)
-end
-
-function parsec_device_taskpool_unregister(device, tp)
-    ccall((:parsec_device_taskpool_unregister, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_taskpool_t}), device, tp)
-end
-
-function parsec_device_data_advise(dev, data, advice)
-    ccall((:parsec_device_data_advise, libparsec), Cint, (Ptr{parsec_device_module_t}, Ptr{parsec_data_t}, Cint), dev, data, advice)
-end
-
-function parsec_device_flush_lru(device)
-    ccall((:parsec_device_flush_lru, libparsec), Cint, (Ptr{parsec_device_module_t},), device)
-end
-
-function parsec_device_memory_release(gpu_device)
-    ccall((:parsec_device_memory_release, libparsec), Cint, (Ptr{parsec_device_gpu_module_t},), gpu_device)
-end
-
-function parsec_device_acquire_owner_token(owner)
-    ccall((:parsec_device_acquire_owner_token, libparsec), Cint, (Ptr{parsec_device_gpu_module_t},), owner)
-end
-
-function parsec_device_release_owner_token(owner)
-    ccall((:parsec_device_release_owner_token, libparsec), Cvoid, (Ptr{parsec_device_gpu_module_t},), owner)
-end
-
-function parsec_device_send_release_copy_cmd_to_device(copy, owner)
-    ccall((:parsec_device_send_release_copy_cmd_to_device, libparsec), Cvoid, (Ptr{parsec_data_copy_t}, Ptr{parsec_device_gpu_module_t}), copy, owner)
-end
-
-function parsec_device_gpu_discover_peer_mesh()
-    ccall((:parsec_device_gpu_discover_peer_mesh, libparsec), Cvoid, ())
-end
-
-function parsec_device_kernel_scheduler(_module, es, gpu_task)
-    ccall((:parsec_device_kernel_scheduler, libparsec), parsec_hook_return_t, (Ptr{parsec_device_module_t}, Ptr{parsec_execution_stream_t}, Ptr{Cvoid}), _module, es, gpu_task)
-end
-
-function parsec_device_generic_memcpy_multi_async(gpu, gpu_stream, dsts, srcs, sizes, directions, nb_items)
-    ccall((:parsec_device_generic_memcpy_multi_async, libparsec), Cint, (Ptr{parsec_device_gpu_module_t}, Ptr{parsec_gpu_exec_stream_t}, Ptr{Ptr{Cvoid}}, Ptr{Ptr{Cvoid}}, Ptr{Csize_t}, Ptr{parsec_device_transfer_direction_t}, Cint), gpu, gpu_stream, dsts, srcs, sizes, directions, nb_items)
-end
-
-function parsec_default_gpu_stage_in(gtask, flow_mask, gpu_stream)
-    ccall((:parsec_default_gpu_stage_in, libparsec), Cint, (Ptr{parsec_gpu_task_t}, UInt32, Ptr{parsec_gpu_exec_stream_t}), gtask, flow_mask, gpu_stream)
-end
-
-function parsec_default_gpu_stage_out(gtask, flow_mask, gpu_stream)
-    ccall((:parsec_default_gpu_stage_out, libparsec), Cint, (Ptr{parsec_gpu_task_t}, UInt32, Ptr{parsec_gpu_exec_stream_t}), gtask, flow_mask, gpu_stream)
-end
-
-const parsec_fifo_t = parsec_list_t
-
-function parsec_fifo_is_empty(fifo)
-    ccall((:parsec_fifo_is_empty, libparsec), Cint, (Ptr{parsec_fifo_t},), fifo)
-end
-
-function parsec_fifo_nolock_is_empty(fifo)
-    ccall((:parsec_fifo_nolock_is_empty, libparsec), Cint, (Ptr{parsec_fifo_t},), fifo)
-end
-
-function parsec_fifo_push(fifo, item)
-    ccall((:parsec_fifo_push, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, item)
-end
-
-function parsec_fifo_nolock_push(fifo, item)
-    ccall((:parsec_fifo_nolock_push, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, item)
-end
-
-function parsec_fifo_chain(fifo, items)
-    ccall((:parsec_fifo_chain, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, items)
-end
-
-function parsec_fifo_nolock_chain(fifo, items)
-    ccall((:parsec_fifo_nolock_chain, libparsec), Cvoid, (Ptr{parsec_fifo_t}, Ptr{parsec_list_item_t}), fifo, items)
-end
-
-function parsec_fifo_pop(fifo)
-    ccall((:parsec_fifo_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_fifo_t},), fifo)
-end
-
-function parsec_fifo_try_pop(fifo)
-    ccall((:parsec_fifo_try_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_fifo_t},), fifo)
-end
-
-function parsec_fifo_nolock_pop(fifo)
-    ccall((:parsec_fifo_nolock_pop, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_fifo_t},), fifo)
-end
-
-struct parsec_cuda_task_s
-    data::NTuple{152, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_cuda_task_s}, f::Symbol)
-    f === :super && return Ptr{parsec_gpu_task_t}(x + 0)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_cuda_task_s, f::Symbol)
-    r = Ref{parsec_cuda_task_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_cuda_task_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_cuda_task_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_cuda_task_s, private::Bool = false)
-    (:super, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_cuda_task_t = parsec_cuda_task_s
-
-struct parsec_cuda_exec_stream_s
-    super::parsec_gpu_exec_stream_t
-    events::Ptr{cudaEvent_t}
-    cuda_stream::cudaStream_t
-end
-
-const parsec_cuda_exec_stream_t = parsec_cuda_exec_stream_s
-
-struct parsec_device_cuda_module_s
-    data::NTuple{864, UInt8}
-end
-
-function Base.getproperty(x::Ptr{parsec_device_cuda_module_s}, f::Symbol)
-    f === :super && return Ptr{parsec_device_gpu_module_t}(x + 0)
-    f === :cuda_index && return Ptr{UInt8}(x + 848)
-    f === :major && return Ptr{UInt8}(x + 849)
-    f === :minor && return Ptr{UInt8}(x + 850)
-    return getfield(x, f)
-end
-
-function Base.getproperty(x::parsec_device_cuda_module_s, f::Symbol)
-    r = Ref{parsec_device_cuda_module_s}(x)
-    ptr = Base.unsafe_convert(Ptr{parsec_device_cuda_module_s}, r)
-    fptr = getproperty(ptr, f)
-    GC.@preserve r unsafe_load(fptr)
-end
-
-function Base.setproperty!(x::Ptr{parsec_device_cuda_module_s}, f::Symbol, v)
-    unsafe_store!(getproperty(x, f), v)
-end
-
-function Base.propertynames(x::parsec_device_cuda_module_s, private::Bool = false)
-    (:super, :cuda_index, :major, :minor, if private
-            fieldnames(typeof(x))
-        else
-            ()
-        end...)
-end
-
-const parsec_device_cuda_module_t = parsec_device_cuda_module_s
-
-mutable struct parsec_cuda_workspace_s end
-
-const parsec_cuda_workspace_t = parsec_cuda_workspace_s
-
-function parsec_dtd_access_is_flow(op_type)
-    ccall((:parsec_dtd_access_is_flow, libparsec), Cint, (Cint,), op_type)
-end
-
-function parsec_dtd_access_is_valid(op_type)
-    ccall((:parsec_dtd_access_is_valid, libparsec), Cint, (Cint,), op_type)
-end
-
-function parsec_dtd_access_is_unordered(op_type)
-    ccall((:parsec_dtd_access_is_unordered, libparsec), Cint, (Cint,), op_type)
-end
-
-# typedef void ( parsec_taskpool_wait_t ) ( parsec_taskpool_t * tp )
-const parsec_taskpool_wait_t = Cvoid
-
-struct dtd_hash_table_pointer_item_s
-    ht_item::parsec_hash_table_item_t
-    mempool_owner::Ptr{parsec_thread_mempool_t}
-    value::Ptr{Cvoid}
-end
-
-const dtd_hash_table_pointer_item_t = dtd_hash_table_pointer_item_s
-
-function parsec_dtd_tile_atomic_write_init(atomic_write)
-    ccall((:parsec_dtd_tile_atomic_write_init, libparsec), Cvoid, (Ptr{parsec_dtd_tile_atomic_write_t},), atomic_write)
-end
-
-# typedef int ( parsec_dtd_arg_cb ) ( int first_arg , void * second_arg , int third_arg , void * cb_data )
-const parsec_dtd_arg_cb = Cvoid
-
-function parsec_dtd_enqueue(tp, arg2)
-    ccall((:parsec_dtd_enqueue, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{Cvoid}), tp, arg2)
-end
-
-function parsec_dtd_create_and_initialize_task(dtd_tp, tc, rank)
-    ccall((:parsec_dtd_create_and_initialize_task, libparsec), Ptr{parsec_dtd_task_t}, (Ptr{parsec_dtd_taskpool_t}, Ptr{parsec_task_class_t}, Cint), dtd_tp, tc, rank)
-end
-
-function parsec_dtd_set_params_of_task(this_task, tile, tile_op_type, flow_index, current_val, current_param, arg_size)
-    ccall((:parsec_dtd_set_params_of_task, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, Ptr{parsec_dtd_tile_t}, Cint, Ptr{Cint}, Ptr{Ptr{Cvoid}}, Ptr{parsec_dtd_task_param_t}, Cint), this_task, tile, tile_op_type, flow_index, current_val, current_param, arg_size)
-end
-
-function parsec_dtd_startup(context, tp, pready_list)
-    ccall((:parsec_dtd_startup, libparsec), Cvoid, (Ptr{parsec_context_t}, Ptr{parsec_taskpool_t}, Ptr{Ptr{parsec_task_t}}), context, tp, pready_list)
-end
-
-function data_lookup_of_dtd_task(arg1, arg2)
-    ccall((:data_lookup_of_dtd_task, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), arg1, arg2)
-end
-
-function parsec_dtd_ordering_correctly(es, this_task, action_mask, ontask, ontask_arg)
-    ccall((:parsec_dtd_ordering_correctly, libparsec), Cvoid, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, UInt32, Ptr{parsec_ontask_function_t}, Ptr{Cvoid}), es, this_task, action_mask, ontask, ontask_arg)
-end
-
-function parsec_dtd_tile_remove(dc, key)
-    ccall((:parsec_dtd_tile_remove, libparsec), Cvoid, (Ptr{parsec_data_collection_t}, UInt64), dc, key)
-end
-
-function parsec_dtd_tile_find(dc, key)
-    ccall((:parsec_dtd_tile_find, libparsec), Ptr{parsec_dtd_tile_t}, (Ptr{parsec_data_collection_t}, UInt64), dc, key)
-end
-
-function parsec_dtd_tile_release(tile)
-    ccall((:parsec_dtd_tile_release, libparsec), Cvoid, (Ptr{parsec_dtd_tile_t},), tile)
-end
-
-function parsec_dtd_tile_insert(key, tile, dc)
-    ccall((:parsec_dtd_tile_insert, libparsec), Cvoid, (UInt64, Ptr{parsec_dtd_tile_t}, Ptr{parsec_data_collection_t}), key, tile, dc)
-end
-
-function parsec_dtd_find_task_class(tp, key)
-    ccall((:parsec_dtd_find_task_class, libparsec), Ptr{parsec_dtd_task_class_t}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
-end
-
-function parsec_dtd_add_profiling_info(tp, task_class_id, name)
-    ccall((:parsec_dtd_add_profiling_info, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Cint, Ptr{Cchar}), tp, task_class_id, name)
-end
-
-function parsec_dtd_add_profiling_info_generic(tp, name, keyin, keyout)
-    ccall((:parsec_dtd_add_profiling_info_generic, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Ptr{Cchar}, Ptr{Cint}, Ptr{Cint}), tp, name, keyin, keyout)
-end
-
-function parsec_dtd_task_release(tp, key)
-    ccall((:parsec_dtd_task_release, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, UInt32), tp, key)
-end
-
-function parsec_execute_and_come_back(tp, task_threshold_count)
-    ccall((:parsec_execute_and_come_back, libparsec), Cvoid, (Ptr{parsec_taskpool_t}, Cint), tp, task_threshold_count)
-end
-
-function parsec_dtd_find_and_return_dep(parent_task, desc_task, parent_flow_index, desc_flow_index)
-    ccall((:parsec_dtd_find_and_return_dep, libparsec), Ptr{parsec_dep_t}, (Ptr{parsec_dtd_task_t}, Ptr{parsec_dtd_task_t}, Cint, Cint), parent_task, desc_task, parent_flow_index, desc_flow_index)
-end
-
-function parsec_dtd_track_task(tp, key, value)
-    ccall((:parsec_dtd_track_task, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, UInt64, Ptr{Cvoid}), tp, key, value)
-end
-
-function parsec_dtd_find_task(tp, key)
-    ccall((:parsec_dtd_find_task, libparsec), Ptr{Cvoid}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
-end
-
-function parsec_dtd_untrack_task(tp, key)
-    ccall((:parsec_dtd_untrack_task, libparsec), Ptr{Cvoid}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
-end
-
-function parsec_dtd_track_remote_dep(tp, key, value)
-    ccall((:parsec_dtd_track_remote_dep, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, UInt64, Ptr{Cvoid}), tp, key, value)
-end
-
-function parsec_dtd_untrack_remote_dep(tp, key)
-    ccall((:parsec_dtd_untrack_remote_dep, libparsec), Ptr{Cvoid}, (Ptr{parsec_dtd_taskpool_t}, UInt64), tp, key)
-end
-
-function parsec_dtd_task_is_local(task)
-    ccall((:parsec_dtd_task_is_local, libparsec), Cint, (Ptr{parsec_dtd_task_t},), task)
-end
-
-function parsec_dtd_task_is_remote(task)
-    ccall((:parsec_dtd_task_is_remote, libparsec), Cint, (Ptr{parsec_dtd_task_t},), task)
-end
-
-function parsec_dtd_remote_task_release(this_task)
-    ccall((:parsec_dtd_remote_task_release, libparsec), Cvoid, (Ptr{parsec_dtd_task_t},), this_task)
-end
-
-function parsec_dtd_release_local_task(this_task)
-    ccall((:parsec_dtd_release_local_task, libparsec), parsec_hook_return_t, (Ptr{parsec_dtd_task_t},), this_task)
-end
-
-function parsec_dtd_tile_retain(tile)
-    ccall((:parsec_dtd_tile_retain, libparsec), Cvoid, (Ptr{parsec_dtd_tile_t},), tile)
-end
-
-function parsec_dtd_data_flush_sndrcv(es, this_task)
-    ccall((:parsec_dtd_data_flush_sndrcv, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
-end
-
-function parsec_dtd_remote_task_retain(this_task)
-    ccall((:parsec_dtd_remote_task_retain, libparsec), Cvoid, (Ptr{parsec_dtd_task_t},), this_task)
-end
-
-function parsec_dtd_set_parent(parent_task, parent_flow_index, desc_task, desc_flow_index)
-    ccall((:parsec_dtd_set_parent, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, UInt8, Ptr{parsec_dtd_task_t}, UInt8), parent_task, parent_flow_index, desc_task, desc_flow_index)
-end
-
-function parsec_dtd_set_descendant(parent_task, parent_flow_index, desc_task, desc_flow_index, last_user_alive)
-    ccall((:parsec_dtd_set_descendant, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, UInt8, Ptr{parsec_dtd_task_t}, UInt8, Cint), parent_task, parent_flow_index, desc_task, desc_flow_index, last_user_alive)
-end
-
-function parsec_dtd_schedule_task_if_ready(satisfied_flow, this_task)
-    ccall((:parsec_dtd_schedule_task_if_ready, libparsec), Cint, (Cint, Ptr{parsec_dtd_task_t}), satisfied_flow, this_task)
-end
-
-function parsec_dtd_record_local_task_inserted(dtd_tp)
-    ccall((:parsec_dtd_record_local_task_inserted, libparsec), Cint, (Ptr{parsec_dtd_taskpool_t},), dtd_tp)
-end
-
-function set_deps_for_flush_task(tc)
-    ccall((:set_deps_for_flush_task, libparsec), Cint, (Ptr{parsec_task_class_t},), tc)
-end
-
-# no prototype is found for this function at insert_function_internal.h:457:1, please use with caution
-function parsec_dtd_fini()
-    ccall((:parsec_dtd_fini, libparsec), Cvoid, ())
-end
-
-function parsec_dtd_atomic_write_prologue_body(es, this_task)
-    ccall((:parsec_dtd_atomic_write_prologue_body, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
-end
-
-function parsec_dtd_atomic_write_epilogue_body(es, this_task)
-    ccall((:parsec_dtd_atomic_write_epilogue_body, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}), es, this_task)
-end
-
-function parsec_dtd_is_atomic_write_fence(dtd_tc)
-    ccall((:parsec_dtd_is_atomic_write_fence, libparsec), Cint, (Ptr{parsec_dtd_task_class_t},), dtd_tc)
-end
-
-function parsec_dtd_atomic_write_check_task(this_task)
-    ccall((:parsec_dtd_atomic_write_check_task, libparsec), Cvoid, (Ptr{parsec_dtd_task_t},), this_task)
-end
-
-function parsec_dtd_atomic_write_order(dtd_tp, this_task, tile, tile_op_type)
-    ccall((:parsec_dtd_atomic_write_order, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, Ptr{parsec_dtd_task_t}, Ptr{parsec_dtd_tile_t}, Cint), dtd_tp, this_task, tile, tile_op_type)
-end
-
-function parsec_dtd_atomic_write_track(this_task, flow_index, tile, access)
-    ccall((:parsec_dtd_atomic_write_track, libparsec), Cvoid, (Ptr{parsec_dtd_task_t}, Cint, Ptr{parsec_dtd_tile_t}, Cint), this_task, flow_index, tile, access)
-end
-
-function parsec_dtd_atomic_write_close_run(dtd_tp, tile)
-    ccall((:parsec_dtd_atomic_write_close_run, libparsec), Cvoid, (Ptr{parsec_dtd_taskpool_t}, Ptr{parsec_dtd_tile_t}), dtd_tp, tile)
-end
-
-function parsec_dtd_atomic_write_cpu_update(copy)
-    ccall((:parsec_dtd_atomic_write_cpu_update, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
-end
-
-function parsec_dtd_atomic_write_evaluate_chore(task)
-    ccall((:parsec_dtd_atomic_write_evaluate_chore, libparsec), parsec_hook_return_t, (Ptr{parsec_task_t},), task)
-end
-
-function parsec_dtd_task_class_cache_key(function_key, flow_count)
-    ccall((:parsec_dtd_task_class_cache_key, libparsec), UInt64, (Csize_t, Cint), function_key, flow_count)
-end
-
-function parsec_dtd_taskpool_supports_device_type(tp, device_type, require_exact)
-    ccall((:parsec_dtd_taskpool_supports_device_type, libparsec), Cint, (Ptr{parsec_taskpool_t}, Cint, Cint), tp, device_type, require_exact)
-end
-
-function parsec_dtd_retain_data_copy(copy)
-    ccall((:parsec_dtd_retain_data_copy, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
-end
-
-function parsec_dtd_release_data_copy(copy)
-    ccall((:parsec_dtd_release_data_copy, libparsec), Cvoid, (Ptr{parsec_data_copy_t},), copy)
-end
-
-function parsec_dtd_data_copy_reader_count(data)
-    ccall((:parsec_dtd_data_copy_reader_count, libparsec), Int32, (Ptr{parsec_data_copy_t},), data)
-end
-
-function parsec_dtd_data_copy_reader_retain(data)
-    ccall((:parsec_dtd_data_copy_reader_retain, libparsec), Int32, (Ptr{parsec_data_copy_t},), data)
-end
-
-function parsec_dtd_data_copy_reader_release(data)
-    ccall((:parsec_dtd_data_copy_reader_release, libparsec), Int32, (Ptr{parsec_data_copy_t},), data)
-end
-
-function parsec_dtd_last_user_lock(last_user)
-    ccall((:parsec_dtd_last_user_lock, libparsec), Cvoid, (Ptr{parsec_dtd_tile_user_t},), last_user)
-end
-
-function parsec_dtd_last_user_unlock(last_user)
-    ccall((:parsec_dtd_last_user_unlock, libparsec), Cvoid, (Ptr{parsec_dtd_tile_user_t},), last_user)
-end
-
-function parsec_dtd_iterator_arg_set_param_local(first_arg, tile, tile_op_type, cb_data)
-    ccall((:parsec_dtd_iterator_arg_set_param_local, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
-end
-
-function parsec_dtd_iterator_arg_set_param_remote(first_arg, tile, tile_op_type, cb_data)
-    ccall((:parsec_dtd_iterator_arg_set_param_remote, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
-end
-
-function parsec_dtd_iterator_arg_get_rank(first_arg, tile, tile_op_type, cb_data)
-    ccall((:parsec_dtd_iterator_arg_get_rank, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
-end
-
-function parsec_dtd_iterator_arg_get_size(first_arg, tile, tile_op_type, cb_data)
-    ccall((:parsec_dtd_iterator_arg_get_size, libparsec), Cint, (Cint, Ptr{Cvoid}, Cint, Ptr{Cvoid}), first_arg, tile, tile_op_type, cb_data)
-end
-
-struct parsec_task_heap_s
-    list_item::parsec_list_item_t
-    priority::Cuint
-    heap::parsec_binheap_t
-end
-
-const parsec_task_heap_t = parsec_task_heap_s
-
-function heap_create()
-    ccall((:heap_create, libparsec), Ptr{parsec_task_heap_t}, ())
-end
-
-function heap_destroy(heap)
-    ccall((:heap_destroy, libparsec), Cvoid, (Ptr{Ptr{parsec_task_heap_t}},), heap)
-end
-
-function heap_insert(heap, elem)
-    ccall((:heap_insert, libparsec), Cvoid, (Ptr{parsec_task_heap_t}, Ptr{parsec_task_t}), heap, elem)
-end
-
-function heap_split_and_steal(heap_ptr, new_heap_ptr)
-    ccall((:heap_split_and_steal, libparsec), Ptr{parsec_task_t}, (Ptr{Ptr{parsec_task_heap_t}}, Ptr{Ptr{parsec_task_heap_t}}), heap_ptr, new_heap_ptr)
-end
-
-function heap_remove(heap_ptr)
-    ccall((:heap_remove, libparsec), Ptr{parsec_task_t}, (Ptr{Ptr{parsec_task_heap_t}},), heap_ptr)
-end
-
 struct parsec_comm_base_component_2_0_0
     base_version::mca_base_component_2_0_0_t
     base_data::mca_base_component_data_2_0_0_t
@@ -6264,11 +5810,11 @@ end
 
 const parsec_profiling_output_t = parsec_profiling_output_s
 
-struct var"##Ctag#598"
+struct var"##Ctag#812"
     data::NTuple{8, UInt8}
 end
 
-function Base.getproperty(x::Ptr{var"##Ctag#598"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#812"}, f::Symbol)
     f === :nb_events && return Ptr{Int64}(x + 0)
     f === :nb_dictionary_entries && return Ptr{Int64}(x + 0)
     f === :nb_infos && return Ptr{Int64}(x + 0)
@@ -6276,18 +5822,18 @@ function Base.getproperty(x::Ptr{var"##Ctag#598"}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#598", f::Symbol)
-    r = Ref{var"##Ctag#598"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#598"}, r)
+function Base.getproperty(x::var"##Ctag#812", f::Symbol)
+    r = Ref{var"##Ctag#812"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#812"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#598"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#812"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::var"##Ctag#598", private::Bool = false)
+function Base.propertynames(x::var"##Ctag#812", private::Bool = false)
     (:nb_events, :nb_dictionary_entries, :nb_infos, :nb_threads, if private
             fieldnames(typeof(x))
         else
@@ -6302,7 +5848,7 @@ end
 function Base.getproperty(x::Ptr{parsec_profiling_buffer_s}, f::Symbol)
     f === :this_buffer_file_offset && return Ptr{off_t}(x + 0)
     f === :next_buffer_file_offset && return Ptr{off_t}(x + 8)
-    f === :this_buffer && return Ptr{var"##Ctag#598"}(x + 16)
+    f === :this_buffer && return Ptr{var"##Ctag#812"}(x + 16)
     f === :buffer_type && return Ptr{Cchar}(x + 24)
     f === :buffer && return Ptr{NTuple{1, Cchar}}(x + 25)
     return getfield(x, f)
@@ -6426,6 +5972,377 @@ const parsec_recursive_callback_t = parsec_recursive_callback_s
 
 function parsec_recursivecall_callback(tp, cb_data)
     ccall((:parsec_recursivecall_callback, libparsec), Cint, (Ptr{parsec_taskpool_t}, Ptr{Cvoid}), tp, cb_data)
+end
+
+function remote_deps_allocate(lifo)
+    ccall((:remote_deps_allocate, libparsec), Ptr{parsec_remote_deps_t}, (Ptr{parsec_lifo_t},), lifo)
+end
+
+@cenum dep_cmd_action_t::Int32 begin
+    DEP_ACTIVATE = -1
+    DEP_NEW_TASKPOOL = 0
+    DEP_MEMCPY = 1
+    DEP_MEMCPY_RESHAPE = 2
+    DEP_RELEASE = 3
+    DEP_DTD_DELAYED_RELEASE = 4
+    DEP_PUT_DATA = 5
+    DEP_GET_DATA = 6
+    DEP_CTL = 7
+    DEP_LAST = 8
+end
+
+struct dep_cmd_u
+    data::NTuple{104, UInt8}
+end
+
+function Base.getproperty(x::Ptr{dep_cmd_u}, f::Symbol)
+    f === :activate && return Ptr{var"##Ctag#805"}(x + 0)
+    f === :release && return Ptr{var"##Ctag#806"}(x + 0)
+    f === :ctl && return Ptr{var"##Ctag#807"}(x + 0)
+    f === :new_taskpool && return Ptr{var"##Ctag#808"}(x + 0)
+    f === :memcpy && return Ptr{var"##Ctag#809"}(x + 0)
+    f === :memcpy_reshape && return Ptr{var"##Ctag#810"}(x + 0)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::dep_cmd_u, f::Symbol)
+    r = Ref{dep_cmd_u}(x)
+    ptr = Base.unsafe_convert(Ptr{dep_cmd_u}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{dep_cmd_u}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::dep_cmd_u, private::Bool = false)
+    (:activate, :release, :ctl, :new_taskpool, :memcpy, :memcpy_reshape, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const dep_cmd_t = dep_cmd_u
+
+struct dep_cmd_item_s
+    data::NTuple{208, UInt8}
+end
+
+function Base.getproperty(x::Ptr{dep_cmd_item_s}, f::Symbol)
+    f === :super && return Ptr{parsec_list_item_t}(x + 0)
+    f === :pos_list && return Ptr{parsec_list_item_t}(x + 48)
+    f === :action && return Ptr{dep_cmd_action_t}(x + 96)
+    f === :priority && return Ptr{Cint}(x + 100)
+    f === :cmd && return Ptr{dep_cmd_t}(x + 104)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::dep_cmd_item_s, f::Symbol)
+    r = Ref{dep_cmd_item_s}(x)
+    ptr = Base.unsafe_convert(Ptr{dep_cmd_item_s}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{dep_cmd_item_s}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::dep_cmd_item_s, private::Bool = false)
+    (:super, :pos_list, :action, :priority, :cmd, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+const dep_cmd_item_t = dep_cmd_item_s
+
+function parsec_bindthread(cpu, ht)
+    ccall((:parsec_bindthread, libparsec), Cint, (Cint, Cint), cpu, ht)
+end
+
+function parsec_bindthread_mask(cpuset)
+    ccall((:parsec_bindthread_mask, libparsec), Cint, (hwloc_cpuset_t,), cpuset)
+end
+
+const parsec_dequeue_t = parsec_list_t
+
+function parsec_dequeue_is_empty(dequeue)
+    ccall((:parsec_dequeue_is_empty, libparsec), Cint, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_pop_back(dequeue)
+    ccall((:parsec_dequeue_pop_back, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_try_pop_back(dequeue)
+    ccall((:parsec_dequeue_try_pop_back, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_pop_front(dequeue)
+    ccall((:parsec_dequeue_pop_front, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_try_pop_front(dequeue)
+    ccall((:parsec_dequeue_try_pop_front, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_push_back(dequeue, item)
+    ccall((:parsec_dequeue_push_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+end
+
+function parsec_dequeue_push_front(dequeue, item)
+    ccall((:parsec_dequeue_push_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+end
+
+function parsec_dequeue_chain_front(dequeue, items)
+    ccall((:parsec_dequeue_chain_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+end
+
+function parsec_dequeue_chain_back(dequeue, items)
+    ccall((:parsec_dequeue_chain_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+end
+
+function parsec_dequeue_nolock_is_empty(dequeue)
+    ccall((:parsec_dequeue_nolock_is_empty, libparsec), Cint, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_nolock_pop_front(dequeue)
+    ccall((:parsec_dequeue_nolock_pop_front, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_nolock_pop_back(dequeue)
+    ccall((:parsec_dequeue_nolock_pop_back, libparsec), Ptr{parsec_list_item_t}, (Ptr{parsec_dequeue_t},), dequeue)
+end
+
+function parsec_dequeue_nolock_push_front(dequeue, item)
+    ccall((:parsec_dequeue_nolock_push_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+end
+
+function parsec_dequeue_nolock_push_back(dequeue, item)
+    ccall((:parsec_dequeue_nolock_push_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, item)
+end
+
+function parsec_dequeue_nolock_chain_front(dequeue, items)
+    ccall((:parsec_dequeue_nolock_chain_front, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+end
+
+function parsec_dequeue_nolock_chain_back(dequeue, items)
+    ccall((:parsec_dequeue_nolock_chain_back, libparsec), Cvoid, (Ptr{parsec_dequeue_t}, Ptr{parsec_list_item_t}), dequeue, items)
+end
+
+struct remote_dep_wire_get_s
+    source_deps::remote_dep_datakey_t
+    remote_callback_data::remote_dep_datakey_t
+    output_mask::remote_dep_datakey_t
+    callback_fn::Csize_t
+    remote_memory_handle::parsec_ce_mem_reg_handle_t
+end
+
+const remote_dep_wire_get_t = remote_dep_wire_get_s
+
+function parsec_dep_type_arena_count(remote)
+    ccall((:parsec_dep_type_arena_count, libparsec), Csize_t, (Ptr{parsec_dep_type_description_t},), remote)
+end
+
+function parsec_dep_auto_datatype(dep_ctx, layout)
+    ccall((:parsec_dep_auto_datatype, libparsec), parsec_datatype_t, (Ptr{parsec_dep_context_t}, parsec_datatype_t), dep_ctx, layout)
+end
+
+function parsec_dep_auto_count(dep_ctx, layout)
+    ccall((:parsec_dep_auto_count, libparsec), UInt64, (Ptr{parsec_dep_context_t}, parsec_datatype_t), dep_ctx, layout)
+end
+
+function parsec_dep_copy_count(copy, count)
+    ccall((:parsec_dep_copy_count, libparsec), UInt64, (Ptr{parsec_data_copy_t}, UInt64), copy, count)
+end
+
+struct parsec_remote_dep_context_t
+    data::NTuple{64, UInt8}
+end
+
+function Base.getproperty(x::Ptr{parsec_remote_dep_context_t}, f::Symbol)
+    f === :freelist && return Ptr{parsec_lifo_t}(x + 0)
+    f === :max_dep_count && return Ptr{UInt32}(x + 48)
+    f === :max_nodes_number && return Ptr{UInt32}(x + 52)
+    f === :elem_size && return Ptr{UInt32}(x + 56)
+    return getfield(x, f)
+end
+
+function Base.getproperty(x::parsec_remote_dep_context_t, f::Symbol)
+    r = Ref{parsec_remote_dep_context_t}(x)
+    ptr = Base.unsafe_convert(Ptr{parsec_remote_dep_context_t}, r)
+    fptr = getproperty(ptr, f)
+    GC.@preserve r unsafe_load(fptr)
+end
+
+function Base.setproperty!(x::Ptr{parsec_remote_dep_context_t}, f::Symbol, v)
+    unsafe_store!(getproperty(x, f), v)
+end
+
+function Base.propertynames(x::parsec_remote_dep_context_t, private::Bool = false)
+    (:freelist, :max_dep_count, :max_nodes_number, :elem_size, if private
+            fieldnames(typeof(x))
+        else
+            ()
+        end...)
+end
+
+function remote_dep_dequeue_on(context)
+    ccall((:remote_dep_dequeue_on, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function remote_dep_dequeue_off(context)
+    ccall((:remote_dep_dequeue_off, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function remote_dep_dequeue_new_taskpool(tp)
+    ccall((:remote_dep_dequeue_new_taskpool, libparsec), Cint, (Ptr{parsec_taskpool_t},), tp)
+end
+
+function remote_dep_dequeue_nothread_progress(es, cycles)
+    ccall((:remote_dep_dequeue_nothread_progress, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Cint), es, cycles)
+end
+
+function remote_deps_free(deps)
+    ccall((:remote_deps_free, libparsec), Cvoid, (Ptr{parsec_remote_deps_t},), deps)
+end
+
+function parsec_remote_dep_init(context)
+    ccall((:parsec_remote_dep_init, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function parsec_remote_dep_fini(context)
+    ccall((:parsec_remote_dep_fini, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function parsec_remote_dep_on(context)
+    ccall((:parsec_remote_dep_on, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function parsec_remote_dep_off(context)
+    ccall((:parsec_remote_dep_off, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function parsec_remote_dep_progress(es)
+    ccall((:parsec_remote_dep_progress, libparsec), Cint, (Ptr{parsec_execution_stream_t},), es)
+end
+
+function parsec_remote_dep_new_taskpool(tp)
+    ccall((:parsec_remote_dep_new_taskpool, libparsec), Cint, (Ptr{parsec_taskpool_t},), tp)
+end
+
+function parsec_remote_dep_activate(es, origin, remote_deps, propagation_mask)
+    ccall((:parsec_remote_dep_activate, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, Ptr{parsec_remote_deps_t}, UInt32), es, origin, remote_deps, propagation_mask)
+end
+
+function parsec_remote_dep_memcpy(es, tp, dst, src, data)
+    ccall((:parsec_remote_dep_memcpy, libparsec), Cvoid, (Ptr{parsec_execution_stream_t}, Ptr{parsec_taskpool_t}, Ptr{parsec_data_copy_t}, Ptr{parsec_data_copy_t}, Ptr{parsec_dep_data_description_t}), es, tp, dst, src, data)
+end
+
+function remote_dep_dequeue_delayed_dep_release(deps)
+    ccall((:remote_dep_dequeue_delayed_dep_release, libparsec), Cint, (Ptr{parsec_remote_deps_t},), deps)
+end
+
+function parsec_remote_dep_reconfigure(context)
+    ccall((:parsec_remote_dep_reconfigure, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function parsec_remote_dep_propagate(es, task, deps)
+    ccall((:parsec_remote_dep_propagate, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Ptr{parsec_task_t}, Ptr{parsec_remote_deps_t}), es, task, deps)
+end
+
+function remote_dep_bcast_is_star(taskpool)
+    ccall((:remote_dep_bcast_is_star, libparsec), Cint, (Ptr{parsec_taskpool_t},), taskpool)
+end
+
+function remote_dep_bcast_group_size(nb_outputs)
+    ccall((:remote_dep_bcast_group_size, libparsec), Cint, (Cint,), nb_outputs)
+end
+
+function parsec_dep_description_retarget(desc, from, to)
+    ccall((:parsec_dep_description_retarget, libparsec), Cvoid, (Ptr{parsec_dep_type_description_s}, Ptr{parsec_data_copy_s}, Ptr{parsec_data_copy_s}), desc, from, to)
+end
+
+function remote_dep_dequeue_main(context)
+    ccall((:remote_dep_dequeue_main, libparsec), Ptr{Cvoid}, (Ptr{parsec_context_t},), context)
+end
+
+function remote_dep_dequeue_init(context)
+    ccall((:remote_dep_dequeue_init, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function remote_dep_dequeue_fini(context)
+    ccall((:remote_dep_dequeue_fini, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function remote_dep_dequeue_send(es, rank, deps)
+    ccall((:remote_dep_dequeue_send, libparsec), Cint, (Ptr{parsec_execution_stream_t}, Cint, Ptr{parsec_remote_deps_t}), es, rank, deps)
+end
+
+function remote_dep_bind_thread(context)
+    ccall((:remote_dep_bind_thread, libparsec), Cint, (Ptr{parsec_context_t},), context)
+end
+
+function remote_dep_complete_and_cleanup(deps, ncompleted)
+    ccall((:remote_dep_complete_and_cleanup, libparsec), Cint, (Ptr{Ptr{parsec_remote_deps_t}}, Cint), deps, ncompleted)
+end
+
+function remote_dep_inc_flying_messages(handle)
+    ccall((:remote_dep_inc_flying_messages, libparsec), Cvoid, (Ptr{parsec_taskpool_t},), handle)
+end
+
+function remote_dep_dec_flying_messages(handle)
+    ccall((:remote_dep_dec_flying_messages, libparsec), Cvoid, (Ptr{parsec_taskpool_t},), handle)
+end
+
+function remote_deps_allocation_init(np, max_output_deps)
+    ccall((:remote_deps_allocation_init, libparsec), Cvoid, (Cint, Cint), np, max_output_deps)
+end
+
+function remote_deps_allocation_fini()
+    ccall((:remote_deps_allocation_fini, libparsec), Cvoid, ())
+end
+
+struct parsec_profile_remote_dep_comm_info_t
+    rank_src::Cint
+    rank_dst::Cint
+    tid::UInt64
+    tpid::UInt32
+    tcid::UInt32
+    msg_size::Cint
+    dep::Cint
+end
+
+function remote_dep_cmd_to_string(origin, str, len)
+    ccall((:remote_dep_cmd_to_string, libparsec), Ptr{Cchar}, (Ptr{remote_dep_wire_activate_t}, Ptr{Cchar}, Csize_t), origin, str, len)
+end
+
+function remote_dep_rank_bits_length_for(np)
+    ccall((:remote_dep_rank_bits_length_for, libparsec), UInt32, (Cint,), np)
+end
+
+function remote_dep_rank_bits_length()
+    ccall((:remote_dep_rank_bits_length, libparsec), UInt32, ())
+end
+
+function remote_dep_popcount(word)
+    ccall((:remote_dep_popcount, libparsec), Cint, (UInt32,), word)
+end
+
+function remote_dep_rank_position(rank_bits, bank, bit)
+    ccall((:remote_dep_rank_position, libparsec), Cint, (Ptr{UInt32}, UInt32, UInt32), rank_bits, bank, bit)
+end
+
+function remote_dep_rank_to_bit(rank, bank, bit, root)
+    ccall((:remote_dep_rank_to_bit, libparsec), Cvoid, (Cint, Ptr{UInt32}, Ptr{UInt32}, Cint), rank, bank, bit, root)
+end
+
+function remote_dep_bit_to_rank(rank, bank, bit, root)
+    ccall((:remote_dep_bit_to_rank, libparsec), Cvoid, (Ptr{Cint}, UInt32, UInt32, Cint), rank, bank, bit, root)
 end
 
 function parsec_argv_append(argc, argv, arg)
@@ -6949,97 +6866,97 @@ function parsec_vpmap_display_map()
     ccall((:parsec_vpmap_display_map, libparsec), Cvoid, ())
 end
 
-struct var"##Ctag#591"
+struct var"##Ctag#805"
     task::remote_dep_wire_get_t
     peer::Cint
     remote_memory_handle::parsec_ce_mem_reg_handle_t
 end
-function Base.getproperty(x::Ptr{var"##Ctag#591"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#805"}, f::Symbol)
     f === :task && return Ptr{remote_dep_wire_get_t}(x + 0)
     f === :peer && return Ptr{Cint}(x + 40)
     f === :remote_memory_handle && return Ptr{parsec_ce_mem_reg_handle_t}(x + 48)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#591", f::Symbol)
-    r = Ref{var"##Ctag#591"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#591"}, r)
+function Base.getproperty(x::var"##Ctag#805", f::Symbol)
+    r = Ref{var"##Ctag#805"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#805"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#591"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#805"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
 
-struct var"##Ctag#592"
+struct var"##Ctag#806"
     deps::Ptr{parsec_remote_deps_t}
 end
-function Base.getproperty(x::Ptr{var"##Ctag#592"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#806"}, f::Symbol)
     f === :deps && return Ptr{Ptr{parsec_remote_deps_t}}(x + 0)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#592", f::Symbol)
-    r = Ref{var"##Ctag#592"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#592"}, r)
+function Base.getproperty(x::var"##Ctag#806", f::Symbol)
+    r = Ref{var"##Ctag#806"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#806"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#592"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#806"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
 
-struct var"##Ctag#593"
+struct var"##Ctag#807"
     enable::Cint
 end
-function Base.getproperty(x::Ptr{var"##Ctag#593"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#807"}, f::Symbol)
     f === :enable && return Ptr{Cint}(x + 0)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#593", f::Symbol)
-    r = Ref{var"##Ctag#593"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#593"}, r)
+function Base.getproperty(x::var"##Ctag#807", f::Symbol)
+    r = Ref{var"##Ctag#807"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#807"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#593"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#807"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
 
-struct var"##Ctag#594"
+struct var"##Ctag#808"
     tp::Ptr{parsec_taskpool_t}
 end
-function Base.getproperty(x::Ptr{var"##Ctag#594"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#808"}, f::Symbol)
     f === :tp && return Ptr{Ptr{parsec_taskpool_t}}(x + 0)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#594", f::Symbol)
-    r = Ref{var"##Ctag#594"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#594"}, r)
+function Base.getproperty(x::var"##Ctag#808", f::Symbol)
+    r = Ref{var"##Ctag#808"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#808"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#594"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#808"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
 
-struct var"##Ctag#595"
+struct var"##Ctag#809"
     taskpool::Ptr{parsec_taskpool_t}
     source::Ptr{parsec_data_copy_t}
     destination::Ptr{parsec_data_copy_t}
     layout::parsec_dep_type_description_t
 end
-function Base.getproperty(x::Ptr{var"##Ctag#595"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#809"}, f::Symbol)
     f === :taskpool && return Ptr{Ptr{parsec_taskpool_t}}(x + 0)
     f === :source && return Ptr{Ptr{parsec_data_copy_t}}(x + 8)
     f === :destination && return Ptr{Ptr{parsec_data_copy_t}}(x + 16)
@@ -7047,19 +6964,19 @@ function Base.getproperty(x::Ptr{var"##Ctag#595"}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#595", f::Symbol)
-    r = Ref{var"##Ctag#595"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#595"}, r)
+function Base.getproperty(x::var"##Ctag#809", f::Symbol)
+    r = Ref{var"##Ctag#809"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#809"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#595"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#809"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
 
-struct var"##Ctag#596"
+struct var"##Ctag#810"
     taskpool::Ptr{parsec_taskpool_t}
     source::Ptr{parsec_data_copy_t}
     destination::Ptr{parsec_data_copy_t}
@@ -7068,7 +6985,7 @@ struct var"##Ctag#596"
     future::Ptr{parsec_datacopy_future_t}
     dt::Ptr{parsec_reshape_promise_description_t}
 end
-function Base.getproperty(x::Ptr{var"##Ctag#596"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#810"}, f::Symbol)
     f === :taskpool && return Ptr{Ptr{parsec_taskpool_t}}(x + 0)
     f === :source && return Ptr{Ptr{parsec_data_copy_t}}(x + 8)
     f === :destination && return Ptr{Ptr{parsec_data_copy_t}}(x + 16)
@@ -7079,14 +6996,14 @@ function Base.getproperty(x::Ptr{var"##Ctag#596"}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#596", f::Symbol)
-    r = Ref{var"##Ctag#596"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#596"}, r)
+function Base.getproperty(x::var"##Ctag#810", f::Symbol)
+    r = Ref{var"##Ctag#810"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#810"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#596"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#810"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
@@ -7101,7 +7018,7 @@ struct __pthread_mutex_s
     __list::__pthread_list_t
 end
 
-struct var"##Ctag#597"
+struct var"##Ctag#811"
     __lock::Cint
     __futex::Cuint
     __total_seq::Culonglong
@@ -7111,7 +7028,7 @@ struct var"##Ctag#597"
     __nwaiters::Cuint
     __broadcast_seq::Cuint
 end
-function Base.getproperty(x::Ptr{var"##Ctag#597"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#811"}, f::Symbol)
     f === :__lock && return Ptr{Cint}(x + 0)
     f === :__futex && return Ptr{Cuint}(x + 4)
     f === :__total_seq && return Ptr{Culonglong}(x + 8)
@@ -7123,40 +7040,40 @@ function Base.getproperty(x::Ptr{var"##Ctag#597"}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#597", f::Symbol)
-    r = Ref{var"##Ctag#597"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#597"}, r)
+function Base.getproperty(x::var"##Ctag#811", f::Symbol)
+    r = Ref{var"##Ctag#811"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#811"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#597"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#811"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
 
-struct var"##Ctag#601"
+struct var"##Ctag#815"
     data::NTuple{8, UInt8}
 end
 
-function Base.getproperty(x::Ptr{var"##Ctag#601"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#815"}, f::Symbol)
     f === :cst && return Ptr{Cint}(x + 0)
     f === :expr && return Ptr{Ptr{parsec_expr_s}}(x + 0)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#601", f::Symbol)
-    r = Ref{var"##Ctag#601"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#601"}, r)
+function Base.getproperty(x::var"##Ctag#815", f::Symbol)
+    r = Ref{var"##Ctag#815"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#815"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#601"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#815"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::var"##Ctag#601", private::Bool = false)
+function Base.propertynames(x::var"##Ctag#815", private::Bool = false)
     (:cst, :expr, if private
             fieldnames(typeof(x))
         else
@@ -7164,29 +7081,29 @@ function Base.propertynames(x::var"##Ctag#601", private::Bool = false)
         end...)
 end
 
-struct var"##Ctag#600"
+struct var"##Ctag#814"
     data::NTuple{24, UInt8}
 end
 
-function Base.getproperty(x::Ptr{var"##Ctag#600"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#814"}, f::Symbol)
     f === :op1 && return Ptr{Ptr{parsec_expr_s}}(x + 0)
     f === :op2 && return Ptr{Ptr{parsec_expr_s}}(x + 8)
-    f === :increment && return Ptr{var"##Ctag#601"}(x + 16)
+    f === :increment && return Ptr{var"##Ctag#815"}(x + 16)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#600", f::Symbol)
-    r = Ref{var"##Ctag#600"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#600"}, r)
+function Base.getproperty(x::var"##Ctag#814", f::Symbol)
+    r = Ref{var"##Ctag#814"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#814"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#600"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#814"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::var"##Ctag#600", private::Bool = false)
+function Base.propertynames(x::var"##Ctag#814", private::Bool = false)
     (:op1, :op2, :increment, if private
             fieldnames(typeof(x))
         else
@@ -7194,28 +7111,28 @@ function Base.propertynames(x::var"##Ctag#600", private::Bool = false)
         end...)
 end
 
-struct var"##Ctag#602"
+struct var"##Ctag#816"
     data::NTuple{16, UInt8}
 end
 
-function Base.getproperty(x::Ptr{var"##Ctag#602"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#816"}, f::Symbol)
     f === :type && return Ptr{parsec_return_type_t}(x + 0)
-    f === :func && return Ptr{var"##Ctag#590"}(x + 8)
+    f === :func && return Ptr{var"##Ctag#804"}(x + 8)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#602", f::Symbol)
-    r = Ref{var"##Ctag#602"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#602"}, r)
+function Base.getproperty(x::var"##Ctag#816", f::Symbol)
+    r = Ref{var"##Ctag#816"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#816"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#602"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#816"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::var"##Ctag#602", private::Bool = false)
+function Base.propertynames(x::var"##Ctag#816", private::Bool = false)
     (:type, :func, if private
             fieldnames(typeof(x))
         else
@@ -7223,11 +7140,11 @@ function Base.propertynames(x::var"##Ctag#602", private::Bool = false)
         end...)
 end
 
-struct var"##Ctag#603"
+struct var"##Ctag#817"
     data::NTuple{8, UInt8}
 end
 
-function Base.getproperty(x::Ptr{var"##Ctag#603"}, f::Symbol)
+function Base.getproperty(x::Ptr{var"##Ctag#817"}, f::Symbol)
     f === :inline_func_int32 && return Ptr{parsec_expr_op_int32_inline_func_t}(x + 0)
     f === :inline_func_int64 && return Ptr{parsec_expr_op_int64_inline_func_t}(x + 0)
     f === :inline_func_float && return Ptr{parsec_expr_op_float_inline_func_t}(x + 0)
@@ -7235,18 +7152,18 @@ function Base.getproperty(x::Ptr{var"##Ctag#603"}, f::Symbol)
     return getfield(x, f)
 end
 
-function Base.getproperty(x::var"##Ctag#603", f::Symbol)
-    r = Ref{var"##Ctag#603"}(x)
-    ptr = Base.unsafe_convert(Ptr{var"##Ctag#603"}, r)
+function Base.getproperty(x::var"##Ctag#817", f::Symbol)
+    r = Ref{var"##Ctag#817"}(x)
+    ptr = Base.unsafe_convert(Ptr{var"##Ctag#817"}, r)
     fptr = getproperty(ptr, f)
     GC.@preserve r unsafe_load(fptr)
 end
 
-function Base.setproperty!(x::Ptr{var"##Ctag#603"}, f::Symbol, v)
+function Base.setproperty!(x::Ptr{var"##Ctag#817"}, f::Symbol, v)
     unsafe_store!(getproperty(x, f), v)
 end
 
-function Base.propertynames(x::var"##Ctag#603", private::Bool = false)
+function Base.propertynames(x::var"##Ctag#817", private::Bool = false)
     (:inline_func_int32, :inline_func_int64, :inline_func_float, :inline_func_double, if private
             fieldnames(typeof(x))
         else
@@ -7273,6 +7190,8 @@ const PARSEC_LIB_LEVEL_ZERO_PREFIX = "."
 const PARSEC_SIZEOF_VOID_P = 8
 
 const PARSEC_SIZEOF_SIZE_T = 8
+
+const PARSEC_CACHE_LINE_SIZE = 64
 
 const MAX_LOCAL_COUNT = 20
 
@@ -7367,6 +7286,10 @@ const PARSEC_DATA_FLAG_TRANSIT = parsec_data_flag_t(1) << 1
 
 const PARSEC_DATA_FLAG_CPU_MIRROR_PROTECTED = parsec_data_flag_t(1) << 2
 
+const PARSEC_DATA_FLAG_ORPHAN = parsec_data_flag_t(1) << 3
+
+const PARSEC_DATA_FLAG_WRITEBACK_REQUESTED = parsec_data_flag_t(1) << 4
+
 const PARSEC_DATA_FLAG_EVICTED = parsec_data_flag_t(1) << 5
 
 const PARSEC_DATA_FLAG_PARSEC_MANAGED = parsec_data_flag_t(1) << 6
@@ -7385,17 +7308,15 @@ const PARSEC_RWLOCK_IMPL = PARSEC_RWLOCK_IMPL_TICKET
 
 # Skipping MacroDefinition: PARSEC_RWLOCK_UNLOCKED { 0 , 0 , 0 , 0 }
 
-const PARSEC_HT_CACHE_LINE = 64
-
 # Skipping MacroDefinition: parsec_hash_table_generic_64bits_key_equal NULL
 
 const PARSEC_MEMORY_STATUS_UNREGISTERED = parsec_memory_registration_status_t(0x00)
 
 const PARSEC_MEMORY_STATUS_REGISTERED = parsec_memory_registration_status_t(0x01)
 
-# Skipping MacroDefinition: PARSEC_LOCAL_DATA_TASK_CLASS_ID ( ( uint8_t ) 0xFF )
+# Skipping MacroDefinition: PARSEC_ARENA_AUTO ( & parsec_arena_auto )
 
-const PARSEC_DTD_MAX_PARAMS = 64
+const PARSEC_ARENA_AUTO_GRAIN = 64
 
 const PARSEC_ARENA_ALIGNMENT_64b = 8
 
@@ -7503,6 +7424,8 @@ const PARSEC_DEV_HIP = uint8_t(1 << 3)
 
 const PARSEC_DEV_LEVEL_ZERO = uint8_t(1 << 4)
 
+const PARSEC_DEV_DPCPP = PARSEC_DEV_LEVEL_ZERO
+
 const PARSEC_DEV_TEMPLATE = uint8_t(1 << 7)
 
 # Skipping MacroDefinition: PARSEC_DEV_ANY_TYPE ( ( uint8_t ) 0x3f )
@@ -7525,7 +7448,7 @@ const MAX_DEVICE_TYPE_NAMES_LEN = 64
 
 const PARSEC_DEVICE_BASE_VERSION_2_0_0 = (MCA_BASE_VERSION_2_0_0, "device", 2, 0, 0)
 
-const PARSEC_TERMDET_BASE_VERSION_2_0_0 = (MCA_BASE_VERSION_2_0_0, "termdet", 2, 0, 0)
+const PARSEC_TERMDET_BASE_VERSION_2_1_0 = (MCA_BASE_VERSION_2_0_0, "termdet", 2, 1, 0)
 
 const PARSEC_TASKPOOL_TYPE_PTG = 0x0001
 
@@ -7588,55 +7511,21 @@ const PARSEC_TASK_CLASS_TYPE_DTD = 0x02
 
 # Skipping MacroDefinition: parsec_execution_context_priority_comparator offsetof ( parsec_task_t , priority )
 
-const PARSEC_MAX_REGISTERED_TAGS = 12
+const PARSEC_IMPLEMENT_BARRIERS = 1
 
-const PARSEC_ACTION_DEPS_MASK = 0x00ffffff
+const PARSEC_CONTEXT_FLAG_COMM_ACTIVE = 0x0001
 
-const PARSEC_ACTION_RELEASE_LOCAL_DEPS = 0x01000000
+const PARSEC_CONTEXT_FLAG_CONTEXT_ACTIVE = 0x0002
 
-const PARSEC_ACTION_RELEASE_LOCAL_REFS = 0x02000000
+const PARSEC_CONTEXT_FLAG_COMM_MT = 0x0004
 
-const PARSEC_ACTION_GET_REPO_ENTRY = 0x04000000
+const PARSEC_CONTEXT_FLAG_WAITING = 0x0008
 
-const PARSEC_ACTION_RESHAPE_ON_RELEASE = 0x08000000
+const PARSEC_NB_TASKS_DEFER_MAX_DEFAULT = 64
 
-const PARSEC_ACTION_SEND_INIT_REMOTE_DEPS = 0x10000000
+# Skipping MacroDefinition: PARSEC_LOCAL_DATA_TASK_CLASS_ID ( ( uint8_t ) 0xFF )
 
-const PARSEC_ACTION_SEND_REMOTE_DEPS = 0x20000000
-
-const PARSEC_ACTION_RECV_INIT_REMOTE_DEPS = 0x40000000
-
-# Skipping MacroDefinition: PARSEC_ACTION_RESHAPE_REMOTE_ON_RELEASE 0x80000000
-
-const PARSEC_ACTION_RELEASE_REMOTE_DEPS = PARSEC_ACTION_SEND_INIT_REMOTE_DEPS | PARSEC_ACTION_SEND_REMOTE_DEPS
-
-const REMOTE_DEP_BCAST_SET_WORDS = 2048
-
-const REMOTE_DEP_BCAST_SET_LIST = Cuint(1) << 31
-
-# Skipping MacroDefinition: REMOTE_DEP_BCAST_SET_ROOM ( ( REMOTE_DEP_BCAST_SET_WORDS + MAX_PARAM_COUNT ) * sizeof ( uint32_t ) )
-
-const PARSEC_AVOID_RESHAPE_AFTER_RECEPTION = 0x0f
-
-const DEP_NB_CONCURRENT = 3
-
-# Skipping MacroDefinition: dep_cmd_prio ( offsetof ( dep_cmd_item_t , priority ) )
-
-# Skipping MacroDefinition: dep_cmd_pos_list ( offsetof ( dep_cmd_item_t , priority ) - offsetof ( dep_cmd_item_t , pos_list ) )
-
-# Skipping MacroDefinition: rdep_prio ( offsetof ( parsec_remote_deps_t , max_priority ) )
-
-const PARSEC_apply_DEFAULT_ADT_IDX = 0
-
-const PARSEC_apply_ADT_IDX_MAX = 1
-
-const PARSEC_diag_band_to_rect_DEFAULT_ADT_IDX = 0
-
-const PARSEC_diag_band_to_rect_ADT_IDX_MAX = 1
-
-# Skipping MacroDefinition: DTYPE double
-
-const MY_TYPE = parsec_datatype_double_t
+const PARSEC_DTD_MAX_PARAMS = 64
 
 const PROPERTY_NO_STATE = 0
 
@@ -7660,15 +7549,25 @@ const CUMULATIVE = 1
 
 const MAX_LENGTH_NAME = 256
 
-const PARSEC_IMPLEMENT_BARRIERS = 1
+# Skipping MacroDefinition: PARSEC_DTD__INLINE static inline __attribute__ ( ( unused ) )
 
-const PARSEC_CONTEXT_FLAG_COMM_ACTIVE = 0x0001
+# Skipping MacroDefinition: PARSEC_DTD__SLOT_ALIGN ( sizeof ( void * ) )
 
-const PARSEC_CONTEXT_FLAG_CONTEXT_ACTIVE = 0x0002
+const PARSEC_DTD__OP_VALUE = PARSEC_VALUE
 
-const PARSEC_CONTEXT_FLAG_COMM_MT = 0x0004
+const PARSEC_DTD__OP_INFO = PARSEC_VALUE | PARSEC_PROFILE_INFO
 
-const PARSEC_CONTEXT_FLAG_WAITING = 0x0008
+const PARSEC_DTD__OP_REF = PARSEC_VALUE
+
+const PARSEC_DTD__OP_SCRATCH = PARSEC_SCRATCH
+
+const PARSEC_DTD__OP_INPUT = PARSEC_INPUT
+
+const PARSEC_DTD__OP_INOUT = PARSEC_INOUT
+
+const PARSEC_DTD__OP_OUTPUT = PARSEC_OUTPUT
+
+# Skipping MacroDefinition: PARSEC_DTD__FLOW_FLAGS ( ( int ) ( PARSEC_AFFINITY | PARSEC_DONT_TRACK | PARSEC_PUSHOUT | PARSEC_PULLIN ) )
 
 # Skipping MacroDefinition: PARSEC_HEAP_NO_SEQ ( ( size_t ) - 1 )
 
@@ -7681,6 +7580,8 @@ const PARSEC_GPU_MAX_WORKSPACE = 2
 const PARSEC_DEVICE_MAX_BATCH_SIZE = 64
 
 const PARSEC_DEVICE_DATA_COPY_ATOMIC_SENTINEL = 1024
+
+const PARSEC_GPU_W2R_REQUESTED = 0x01
 
 const PARSEC_GPU_TASK_TYPE_KERNEL = 0x0000
 
@@ -7695,6 +7596,8 @@ const PARSEC_GPU_TASK_TYPE_D2D_COMPLETE = 0x8000
 const PARSEC_GPU_TASK_TYPE_RELEASE_COPY = 0x0800
 
 const PARSEC_GPU_TASK_TYPE_EVACUATE = 0x0400
+
+const PARSEC_GPU_TASK_TYPE_WRITEBACK = 0x0200
 
 const PARSEC_GPU_TASK_TYPE_INVALID = 0xf000
 
@@ -7732,6 +7635,8 @@ const RELEASE_REMOTE_DATA = 1 << 3
 
 const RELEASE_OWNERSHIP_SPECIAL = 1 << 4
 
+const PARSEC_MAX_REGISTERED_TAGS = 12
+
 const PARSEC_COMM_BASE_VERSION_2_0_0 = (MCA_BASE_VERSION_2_0_0, "comm", 2, 0, 0)
 
 const TIMER_UNIT = "nanosecond"
@@ -7749,6 +7654,42 @@ const PROFILING_BUFFER_TYPE_GLOBAL_INFO = 4
 const PROFILING_BUFFER_TYPE_HEADER = 5
 
 const PARSEC_PROFILING_MAGICK = "#PARSEC BINARY PROFILE \f"
+
+const PARSEC_ACTION_DEPS_MASK = 0x00ffffff
+
+const PARSEC_ACTION_RELEASE_LOCAL_DEPS = 0x01000000
+
+const PARSEC_ACTION_RELEASE_LOCAL_REFS = 0x02000000
+
+const PARSEC_ACTION_GET_REPO_ENTRY = 0x04000000
+
+const PARSEC_ACTION_RESHAPE_ON_RELEASE = 0x08000000
+
+const PARSEC_ACTION_SEND_INIT_REMOTE_DEPS = 0x10000000
+
+const PARSEC_ACTION_SEND_REMOTE_DEPS = 0x20000000
+
+const PARSEC_ACTION_RECV_INIT_REMOTE_DEPS = 0x40000000
+
+# Skipping MacroDefinition: PARSEC_ACTION_RESHAPE_REMOTE_ON_RELEASE 0x80000000
+
+const PARSEC_ACTION_RELEASE_REMOTE_DEPS = PARSEC_ACTION_SEND_INIT_REMOTE_DEPS | PARSEC_ACTION_SEND_REMOTE_DEPS
+
+const REMOTE_DEP_BCAST_SET_WORDS = 2048
+
+const REMOTE_DEP_BCAST_SET_LIST = Cuint(1) << 31
+
+# Skipping MacroDefinition: REMOTE_DEP_BCAST_SET_ROOM ( ( REMOTE_DEP_BCAST_SET_WORDS + MAX_PARAM_COUNT ) * sizeof ( uint32_t ) )
+
+const PARSEC_AVOID_RESHAPE_AFTER_RECEPTION = 0x0f
+
+const DEP_NB_CONCURRENT = 3
+
+# Skipping MacroDefinition: dep_cmd_prio ( offsetof ( dep_cmd_item_t , priority ) )
+
+# Skipping MacroDefinition: dep_cmd_pos_list ( offsetof ( dep_cmd_item_t , priority ) - offsetof ( dep_cmd_item_t , pos_list ) )
+
+# Skipping MacroDefinition: rdep_prio ( offsetof ( parsec_remote_deps_t , max_priority ) )
 
 const SEGMENT_EMPTY = 1
 

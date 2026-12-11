@@ -105,6 +105,31 @@ let nerrors = 0
                           "include directories or the prelude in gen/generator.jl")
 end
 
+# Fixup 0: cut a cycle of structs that refer to each other only at a plain pointer field.
+# Clang.jl's RemoveCircularReference pass cuts a cycle at the first reference that does
+# not hold the other struct by value, an array of pointers included, and the
+# StructMutualRef code it then emits can only replace plain pointers ("Expected this field
+# to be a pointer"). Since master 18e2ed68e an execution stream points to a taskpool, which
+# puts `parsec_execution_stream_t* execution_streams[1]` of parsec_vp_s on such a cycle.
+# Counting an array of pointers to the other struct as a reference that cannot be cut
+# makes the pass cut the cycle at a plain pointer instead. This replaces Clang.jl's method,
+# with the same result for every other field.
+function Clang.Generators.is_non_pointer_ref(
+        child::Clang.Generators.ExprNode{<:Clang.Generators.AbstractStructNodeType}, parent)
+    for field in Clang.fields(Clang.getCursorType(child.cursor))
+        ty = Clang.getCursorType(field)
+        Clang.Generators.is_jl_pointer(Clang.Generators.tojulia(ty)) && continue
+        Clang.getTypeDeclaration(ty) == parent.cursor && return true
+        if ty isa Clang.CLConstantArray && Clang.getElementType(ty) isa Clang.CLPointer
+            pointee = Clang.getPointeeType(Clang.getElementType(ty))
+            (Clang.getTypeDeclaration(pointee) == parent.cursor ||
+             Clang.getTypeDeclaration(Clang.getCanonicalType(pointee)) == parent.cursor) &&
+                return true
+        end
+    end
+    return false
+end
+
 # Run passes in stages with manual DAG fixups in between.
 
 # Stage 1: Run all passes up to (but not including) Codegen.
@@ -217,6 +242,15 @@ for (i, node) in enumerate(ctx.dag.nodes)
                     break
                 end
             end
+        end
+    end
+    # A unary `&` takes the address of a C global, as in `#define PARSEC_ARENA_AUTO
+    # (&parsec_arena_auto)`; Julia has no such operator. A binary `&` (after an operand)
+    # is Julia's bitwise and.
+    if !is_bad
+        is_bad = any(2:length(toks)) do j
+            Clang.Generators.is_punctuation(toks[j]) && toks[j].text == "&" &&
+                (j == 2 || Clang.Generators.is_punctuation(toks[j-1]) && toks[j-1].text != ")")
         end
     end
     if is_bad

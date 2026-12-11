@@ -28,7 +28,7 @@ Version 0.1, built on PaRSEC's Dynamic Task Discovery (DTD) interface.
 
 | | |
 |---|---|
-| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `3bc02c28f`, the commit `PaRSEC_jll` 4.1.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
+| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `0d7484c5f`, the commit `PaRSEC_jll` 4.1.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
 | CPU tasks, shared memory | tested with 1–64 PaRSEC threads, Julia 1.10 and 1.12 |
 | CUDA GPU tasks (CUDA.jl ≥ 6.5) | tested on NVIDIA A100; one GPU by default, see [GPUs](#gpus) |
 | MPI | arrays local to each rank, and tiles distributed over ranks ([`TileCollection`](#mpi)); tested with MPICH 4 and Open MPI 5, 1–4 ranks |
@@ -167,10 +167,11 @@ end        # host arrays C[i, j] hold the result here
 - **Kernels.** CUDA.jl's cuBLAS wrappers upload the scalar arguments (α, β) on every call,
   and `CUSOLVER.potrf!` reads its status word back, which blocks the thread that drives the
   GPU. `benchmark/compare/gpu_kernels.jl` shows calls without either.
-- **One GPU is used by default.** `PaRSEC.init(gpus = :all)` enables all of them, and is
-  correct when every array is always used on the same device (independent chains of
-  tasks are distributed evenly). With arbitrary graphs PaRSEC 4.0.2411 and `PaRSEC_jll`
-  4.1.0 can give a task stale data, see [PaRSEC issues](#parsec-issues-this-package-knows-about).
+- **One GPU is used by default.** `PaRSEC.init(gpus = :all)` enables all of them. With
+  `PaRSEC_jll` 4.1.0 that is correct for any graph. With PaRSEC 4.0.2411 it is correct only
+  when every array is always used on the same device (independent chains of tasks are
+  distributed evenly): with arbitrary graphs a task can get stale data, see
+  [PaRSEC issues](#parsec-issues-this-package-knows-about).
 
 ## MPI
 
@@ -250,13 +251,8 @@ Found while testing; reproducers are in [`docs/parsec-issues/`](docs/parsec-issu
 | DTD lets a writer run before an earlier-inserted reader | yes (`min5.c`) | fixed | writers wait for earlier readers |
 | Crash in `parsec_taskpool_wait` when the last task finishes as the wait starts | yes (`min5.c`) | fixed (ICLDisco/parsec#830) | that function is not used |
 | `parsec_init` after `parsec_fini` crashes | yes (`reinit.c`) | yes; fix proposed in QingleiCao/parsec#1 | a second `init` is an error |
-| With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | yes in `PaRSEC_jll` 4.1.0; reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878), fixed on master since 2026-12-10 by [ICLDisco/parsec#895](https://github.com/ICLDisco/parsec/pull/895) | one GPU by default |
+| With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | fixed (reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878), fixed by [ICLDisco/parsec#895](https://github.com/ICLDisco/parsec/pull/895) on 2026-12-10) | one GPU by default |
 | A DTD taskpool overflows at its 25th task class | yes | checked | classes are shared past 16 names, error at the limit |
-
-PaRSEC.jl cannot use that master with its 4.1 bindings: by the time the multi-GPU fix was
-merged, master also had [ICLDisco/parsec#856](https://github.com/ICLDisco/parsec/pull/856)
-(2026-12-09), which adds a field to `parsec_context_s` ahead of fields PaRSEC.jl reads. A
-`PaRSEC_jll` built from it needs bindings generated from its headers (see `gen/README.md`).
 
 ## Tests
 
