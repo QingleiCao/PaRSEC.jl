@@ -123,8 +123,8 @@ and 3):
 | DPLASMA, for reference | 1,230 | 1,252 |
 
 The difference grows with smaller tiles, where each task does less work per byte it reads.
-On 64 cores with one Julia thread, tiles of 256 went from 667 to 1,481 GFlop/s when PaRSEC's
-workers wrote them, and tiles of 128 from 410 to 871 (DPLASMA's DTD version: 1,428 and 951).
+On 64 cores with one Julia thread, tiles of 256 went from 687 to 1,486 GFlop/s when PaRSEC's
+workers wrote them, and tiles of 128 from 402 to 799 (DPLASMA's DTD version: 1,510 and 857).
 
 ## GPUs
 
