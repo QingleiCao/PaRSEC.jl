@@ -138,6 +138,30 @@ for pass in ctx.passes[1:codegen_idx-1]
     pass(ctx.dag, ctx.options)
 end
 
+# Fixup 0b: keep a function that a function-like macro of the same name covers. Since
+# master b4ef55b5f (2026-12-11), runtime.h declares `parsec_init(nb_cores, pargc,
+# pargv)`, then defines a macro `parsec_init(first, second, third)` that picks
+# parsec_init_nb_cores or parsec_init_config from the type of the first argument.
+# Clang.jl indexes the macro as the definition of `parsec_init` and marks the function
+# declarations as duplicates, so neither is printed. The library still exports the
+# function, for callers that bind to the symbol, and a macro cannot be called from Julia:
+# print the function, skip the macro. A variadic function stays skipped, as
+# parsec_dtd_unpack_args always was: the generator does not wrap variadic functions.
+for (i, node) in enumerate(ctx.dag.nodes)
+    node.type isa Clang.Generators.MacroFunctionLike || continue
+    j = findfirst(ctx.dag.nodes) do other
+        other.id == node.id && other.type isa Clang.Generators.Skip &&
+            other.cursor isa Clang.CLFunctionDecl &&
+            !Clang.isVariadic(Clang.getCursorType(other.cursor))
+    end
+    j === nothing && continue
+    fn = ctx.dag.nodes[j]
+    ctx.dag.nodes[j] = Clang.Generators.ExprNode(fn.id, Clang.Generators.FunctionProto(),
+                                                 fn.cursor, fn.exprs, fn.adj)
+    ctx.dag.nodes[i] = Clang.Generators.ExprNode(node.id, Clang.Generators.Skip(),
+                                                 node.cursor, node.exprs, node.adj)
+end
+
 # Fixup 1: Do not print anything declared in the MPI, hwloc or CUDA headers.
 # The CollectDependentSystemNode pass added the system declarations that PaRSEC's
 # declarations refer to (for example the `MPI_Datatype` typedef, with MPICH's definition
@@ -213,6 +237,9 @@ for (i, node) in enumerate(ctx.dag.nodes)
         Clang.Generators.is_identifier(tok) && tok.text == "NULL" ||
         # offsetof is a C macro / compiler builtin with no Julia equivalent
         Clang.Generators.is_identifier(tok) && tok.text == "offsetof" ||
+        # __extension__ is a GCC keyword, as in `#define PARSEC_INIT_EXTENSION __extension__`
+        (Clang.Generators.is_keyword(tok) || Clang.Generators.is_identifier(tok)) &&
+            tok.text == "__extension__" ||
         # C compound initializers {a, b, c} are not valid Julia syntax
         Clang.Generators.is_punctuation(tok) && tok.text == "{" ||
         # C logical operators || and && require booleans in Julia but are used

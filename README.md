@@ -28,7 +28,7 @@ Version 0.1, built on PaRSEC's Dynamic Task Discovery (DTD) interface.
 
 | | |
 |---|---|
-| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `0d7484c5f`, the commit `PaRSEC_jll` 4.1.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
+| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `e444c7805`, the commit `PaRSEC_jll` 4.1.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
 | CPU tasks, shared memory | tested with 1–64 PaRSEC threads, Julia 1.10 and 1.12 |
 | CUDA GPU tasks (CUDA.jl ≥ 6.5) | tested on NVIDIA A100; one GPU by default, see [GPUs](#gpus) |
 | MPI | arrays local to each rank, and tiles distributed over ranks ([`TileCollection`](#mpi)); tested with MPICH 4 and Open MPI 5, 1–4 ranks |
