@@ -225,12 +225,12 @@ end
 # PaRSEC needs to know how to send a tile and how to allocate room for one it receives.
 # DTD names such a description by a small integer carried in the flags of each flow.
 # A tile is described as a contiguous block of bytes. The API differs between PaRSEC
-# 4.0 and 4.1.
+# 4.0 and 5.0.
 
 function _arena_create(ctx::Context, nbytes::Integer)::Cint
     id = Ref{Cint}(0)
     byte = MPI.BYTE.val
-    if isdefined(L, :parsec_dtd_attach_arena_datatype)          # PaRSEC >= 4.1
+    if isdefined(L, :parsec_dtd_attach_arena_datatype)          # PaRSEC >= 5.0
         adt = L.parsec_matrix_adt_new_rect(byte, Cuint(nbytes), Cuint(1), Cuint(nbytes))
         adt == C_NULL && error("parsec_matrix_adt_new_rect failed")
         rc = L.parsec_dtd_attach_arena_datatype(ctx.ptr, adt, id)
@@ -246,7 +246,7 @@ function _arena_create(ctx::Context, nbytes::Integer)::Cint
 end
 
 function _arena_free(ctx::Context, id::Cint)
-    if isdefined(L, :parsec_dtd_free_arena_datatype)             # PaRSEC >= 4.1
+    if isdefined(L, :parsec_dtd_free_arena_datatype)             # PaRSEC >= 5.0
         L.parsec_dtd_free_arena_datatype(ctx.ptr, id)
     else
         adt = L.parsec_dtd_get_arena_datatype(ctx.ptr, id)

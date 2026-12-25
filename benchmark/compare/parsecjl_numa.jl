@@ -15,7 +15,7 @@ blas = setup_blas!()
 nt = n ÷ nb
 dev = gpu ? :cuda : :cpu
 # BENCH_PREPIN=1: page-lock the tiles before the timer starts and unlock them after it
-# stops, as DPLASMA does (its matrix is registered when the taskpool is created, outside
+# stops, as DPLASMA does with PaRSEC 5 (its matrix is registered once it is filled, outside
 # the factorisation time). The package then finds the memory already pinned.
 const PREPIN = gpu && get(ENV, "BENCH_PREPIN", "0") == "1"
 prepin(ts) = PREPIN ? Any[CUDA.register(CUDA.HostMemory, pointer(t), sizeof(t), CUDA.MEMHOSTREGISTER_PORTABLE)

@@ -20,6 +20,6 @@ output_ignorelist = [
     "^PARSEC_GIT_DIRTY$",
     # expands to MPI_LONG_DOUBLE, which MPI.jl does not define for every MPI ABI
     "^parsec_datatype_long_double_t$",
-    # parsec_hwloc.h (PaRSEC >= 4.1) aliases hwloc functions, which are not part of this binding
+    # parsec_hwloc.h (PaRSEC >= 5.0) aliases hwloc functions, which are not part of this binding
     "^HWLOC_[A-Z_]+$",
 ]

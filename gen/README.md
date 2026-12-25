@@ -66,7 +66,7 @@ it.
   `parsec_config.h` that describe the build machine (`CMAKE_PARSEC_C_*`,
   `PARSEC_INSTALL_PREFIX`, `PARSEC_COMPILE_DATE`, `PARSEC_GIT_DIRTY`).
 - A function that a function-like macro of the same name covers is emitted, and the macro
-  is not: on PaRSEC master, `parsec_init` is both a function and a macro that chooses
+  is not: since PaRSEC 5.0, `parsec_init` is both a function and a macro that chooses
   `parsec_init_nb_cores` or `parsec_init_config` from its first argument. Variadic
   functions stay out (`parsec_dtd_unpack_args`).
 

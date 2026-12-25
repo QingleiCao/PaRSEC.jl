@@ -28,7 +28,7 @@ Version 0.1, built on PaRSEC's Dynamic Task Discovery (DTD) interface.
 
 | | |
 |---|---|
-| PaRSEC versions | 4.0.2411 (release) and 4.1 (`master` at `e444c7805`, the commit `PaRSEC_jll` 4.1.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
+| PaRSEC versions | 4.0.2411 (release) and 5.0 (`master` at `1dac47eea`, the commit `PaRSEC_jll` 5.0.0 is built from); one set of generated bindings per version, selected from the library that is loaded |
 | CPU tasks, shared memory | tested with 1–64 PaRSEC threads, Julia 1.10 and 1.12 |
 | CUDA GPU tasks (CUDA.jl ≥ 6.5) | tested on NVIDIA A100; one GPU by default, see [GPUs](#gpus) |
 | MPI | arrays local to each rank, and tiles distributed over ranks ([`TileCollection`](#mpi)); tested with MPICH 4 and Open MPI 5, 1–4 ranks |
@@ -111,20 +111,20 @@ not next to the PaRSEC workers that use them.
   on that thread's NUMA domain.
 
 Tiled Cholesky (n = 16,384, tiles of 512, MKL) on 2 × EPYC 7742 (8 NUMA domains), GFlop/s
-(`benchmark/compare/parsecjl_numa.jl`, `BENCH_NUMA=1` for PaRSEC's workers, medians of runs 2
-and 3):
+(`benchmark/compare/parsecjl_numa.jl`, `BENCH_NUMA=1` for PaRSEC's workers, PaRSEC master
+`1dac47eea`, medians of six runs):
 
 | tiles written by | 64 cores | 128 cores |
 |---|---|---|
-| 16 Julia threads | 1,045 | 797 |
-| 1 Julia thread | 931 | 628 |
-| PaRSEC's workers, 16 Julia threads | 1,232 | 1,263 |
-| PaRSEC's workers, 1 Julia thread | 1,201 | 1,261 |
-| DPLASMA, for reference | 1,230 | 1,252 |
+| 16 Julia threads | 966 | 844 |
+| 1 Julia thread | 852 | 624 |
+| PaRSEC's workers, 16 Julia threads | 1,224 | 1,214 |
+| PaRSEC's workers, 1 Julia thread | 1,245 | 1,223 |
+| DPLASMA, for reference | 1,223 | 1,141 |
 
 The difference grows with smaller tiles, where each task does less work per byte it reads.
-On 64 cores with one Julia thread, tiles of 256 went from 687 to 1,486 GFlop/s when PaRSEC's
-workers wrote them, and tiles of 128 from 402 to 799 (DPLASMA's DTD version: 1,510 and 857).
+On 64 cores with one Julia thread, tiles of 256 went from 676 to 1,481 GFlop/s when PaRSEC's
+workers wrote them, and tiles of 128 from 395 to 762 (DPLASMA's DTD version: 1,514 and 853).
 
 ## GPUs
 
@@ -168,7 +168,7 @@ end        # host arrays C[i, j] hold the result here
   and `CUSOLVER.potrf!` reads its status word back, which blocks the thread that drives the
   GPU. `benchmark/compare/gpu_kernels.jl` shows calls without either.
 - **One GPU is used by default.** `PaRSEC.init(gpus = :all)` enables all of them. With
-  `PaRSEC_jll` 4.1.0 that is correct for any graph. With PaRSEC 4.0.2411 it is correct only
+  PaRSEC 5.0 that is correct for any graph. With PaRSEC 4.0.2411 it is correct only
   when every array is always used on the same device (independent chains of tasks are
   distributed evenly): with arbitrary graphs a task can get stale data, see
   [PaRSEC issues](#parsec-issues-this-package-knows-about).
@@ -246,7 +246,7 @@ MPI handle types come from MPI.jl, so the same file serves MPICH- and Open MPI-s
 
 Found while testing; reproducers are in [`docs/parsec-issues/`](docs/parsec-issues/README.md).
 
-| Issue | v4.0.2411 | `master` (4.1) | In this package |
+| Issue | 4.0.2411 | 5.0 (`master`) | In this package |
 |---|---|---|---|
 | DTD lets a writer run before an earlier-inserted reader | yes (`min5.c`) | fixed | writers wait for earlier readers |
 | Crash in `parsec_taskpool_wait` when the last task finishes as the wait starts | yes (`min5.c`) | fixed (ICLDisco/parsec#830) | that function is not used |

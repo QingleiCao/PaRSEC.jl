@@ -35,7 +35,7 @@ const checks = [
     # more structs that hold an MPI handle by value (as `parsec_data_collection_t` does in
     # `default_dtt`): their layout depends on the MPI ABI
     "parsec_arena_datatype_t"     => [:opaque_dtt, :ht_item],
-    # PaRSEC master since 9f1d3a23d (2026-12-14) describes each side by a parsec_dep_layout_t
+    # PaRSEC since 5.0 describes each side by a parsec_dep_layout_t
     (isdefined(L, :parsec_dep_layout_t) ?
         ["parsec_dep_layout_t"           => [:datatype, :count, :displ],
          "parsec_dep_type_description_t" => [:from, :to]] :

@@ -109,7 +109,7 @@ end
 # Clang.jl's RemoveCircularReference pass cuts a cycle at the first reference that does
 # not hold the other struct by value, an array of pointers included, and the
 # StructMutualRef code it then emits can only replace plain pointers ("Expected this field
-# to be a pointer"). Since master 18e2ed68e an execution stream points to a taskpool, which
+# to be a pointer"). Since PaRSEC 5.0 an execution stream points to a taskpool, which
 # puts `parsec_execution_stream_t* execution_streams[1]` of parsec_vp_s on such a cycle.
 # Counting an array of pointers to the other struct as a reference that cannot be cut
 # makes the pass cut the cycle at a plain pointer instead. This replaces Clang.jl's method,
@@ -139,7 +139,7 @@ for pass in ctx.passes[1:codegen_idx-1]
 end
 
 # Fixup 0b: keep a function that a function-like macro of the same name covers. Since
-# master b4ef55b5f (2026-12-11), runtime.h declares `parsec_init(nb_cores, pargc,
+# PaRSEC 5.0, runtime.h declares `parsec_init(nb_cores, pargc,
 # pargv)`, then defines a macro `parsec_init(first, second, third)` that picks
 # parsec_init_nb_cores or parsec_init_config from the type of the first argument.
 # Clang.jl indexes the macro as the definition of `parsec_init` and marks the function

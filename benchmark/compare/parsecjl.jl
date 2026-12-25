@@ -13,8 +13,8 @@ blas = setup_blas!()
 nt = n ÷ nb
 dev = gpu ? :cuda : :cpu
 # BENCH_PREPIN=1: page-lock the tiles with PaRSEC.pin before the timer starts and unlock
-# them after it stops, as DPLASMA does (its matrix is registered when the taskpool is
-# created, outside the factorisation time).
+# them after it stops, as DPLASMA does with PaRSEC 5 (its matrix is registered once it is
+# filled, outside the factorisation time).
 const PREPIN = gpu && get(ENV, "BENCH_PREPIN", "0") == "1"
 prepin(ctx, ts) = (PREPIN && PaRSEC.pin(ctx, ts); ts)
 unpin(ctx, ts) = (PREPIN && PaRSEC.unpin(ctx, ts); nothing)
