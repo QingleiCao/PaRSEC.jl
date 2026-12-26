@@ -450,6 +450,44 @@ end
     @test_throws ArgumentError PaRSEC.zeros_tiles(ctx, String, (2,), 1)
 end
 
+@testset "spread! moves tiles over the workers' NUMA domains" begin
+    A = [rand(200, 160) for _ in 1:4, _ in 1:5]          # 250 KB each: whole pages of their own
+    before, address = deepcopy(A), pointer.(A)
+    @test PaRSEC.spread!(ctx, A) === A
+    @test A == before && pointer.(A) == address
+    @test PaRSEC.spread!(ctx, [rand(3), rand(2)]) isa Vector      # smaller than a page
+    L = Matrix{Matrix{Float64}}(undef, 2, 2)                      # lower tiles only
+    L[1, 1], L[2, 1], L[2, 2] = A[1], A[2], A[3]
+    @test PaRSEC.spread!(ctx, L) === L && !isassigned(L, 1, 2) && L[2, 2] == before[3]
+    @test_throws ArgumentError PaRSEC.spread!(ctx, [["a"]])
+    @test_throws MethodError PaRSEC.spread!(ctx, rand(4, 4))      # tiles, not one matrix
+
+    if PaRSEC._SYS_MOVE_PAGES != 0
+        function domains_of(a)
+            pages = PaRSEC._whole_pages(a)
+            status = fill(Cint(-1), length(pages))
+            PaRSEC._move_pages!(status, pages, C_NULL) == 0 ? status : nothing
+        end
+        seen, arrived = [Ref(-1) for _ in 1:NTHREADS], Threads.Atomic{Int}(0)
+        PaRSEC.taskpool(ctx) do tp
+            foreach(r -> PaRSEC.spawn(tp, PaRSEC._report_domain!, OUT(r), arrived, NTHREADS), seen)
+        end
+        workers = unique(r[] for r in seen)
+        @test all(>=(0), workers)
+        if domains_of(A[1]) !== nothing        # a container may forbid move_pages
+            @test all(a -> all(in(workers), domains_of(a)), A)
+            refused = Threads.Atomic{Int}(0)
+            for d in workers
+                a = rand(1000, 1000)
+                PaRSEC._move_to_domain!(a, d, refused)
+                # Linux may skip a page that is in use at that moment
+                @test count(==(d), domains_of(a)) >= 0.9 * length(domains_of(a))
+            end
+            @test refused[] == 0
+        end
+    end
+end
+
 # Tiled Cholesky factorization (right-looking), the classic PaRSEC example.
 @testset "tiled Cholesky" begin
     nt, nb = 6, 32

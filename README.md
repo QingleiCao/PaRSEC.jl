@@ -105,6 +105,14 @@ not next to the PaRSEC workers that use them.
   `PaRSEC.zeros_tiles(ctx, T, (nb, nb), nt, nt)` do this (one task per tile), or spawn
   your own `fill!(OUT(t), x)` or `copyto!(OUT(t), IN(s))` tasks. Only tiles above about
   128 KB get pages of their own.
+- **Move tiles that already exist.** `PaRSEC.spread!(ctx, A)` moves the memory of tiles that
+  ordinary Julia code filled, such as `[rand(nb, nb) for _ in 1:nt, _ in 1:nt]`, so that it
+  is spread over the workers' NUMA domains. The arrays keep their addresses and contents.
+  Moving takes time, so call it once, before the work.
+- **Or start Julia with `numactl --interleave=all julia ...`**, which needs no change to the
+  code: Linux then spreads memory as it is written. With transparent huge pages switched on
+  the spread is even for tiles of up to 2 MB (512 × 512 `Float64`) and less even for larger
+  ones.
 - **Julia's thread count matters little.** With tiles written by PaRSEC's workers,
   Julia started with one thread or with 16 ran at about the same speed. Code that fills
   tiles from Julia should use several Julia threads: with one, every tile it writes lands
@@ -125,6 +133,17 @@ Tiled Cholesky (n = 16,384, tiles of 512, MKL) on 2 × EPYC 7742 (8 NUMA domains
 The difference grows with smaller tiles, where each task does less work per byte it reads.
 On 64 cores with one Julia thread, tiles of 256 went from 676 to 1,481 GFlop/s when PaRSEC's
 workers wrote them, and tiles of 128 from 395 to 762 (DPLASMA's DTD version: 1,514 and 853).
+
+The two remedies for tiles written by one Julia thread, in GFlop/s on the same machine and
+matrix size (separate runs, medians of four). The rates leave out the time `spread!` takes,
+given in the last column; its first call in a session also compiles for 0.3 to 0.4 s:
+
+| cores, tile size | as written | `numactl` | `spread!` | time in `spread!` |
+|---|---|---|---|---|
+| 64, 512 | 878 | 1,227 | 1,246 | 0.35 s |
+| 128, 512 | 630 | 1,192 | 1,289 | 0.39 s |
+| 64, 128 | 402 | 931 | 872 | 0.86 s |
+| 128, 1,024 | 527 | 721 | 740 | 0.18 s |
 
 ## GPUs
 
