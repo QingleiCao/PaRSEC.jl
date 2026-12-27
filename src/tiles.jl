@@ -55,8 +55,8 @@ Move the memory of existing arrays so that it is spread over the NUMA domains Pa
 workers run on, one task per array. The arrays keep their addresses and contents.
 
 Use it for tiles that ordinary Julia code made, which all sit on the domain of the thread
-that wrote them (see [`PaRSEC.copy_tiles`](@ref)); unlike `copy_tiles` it needs no second
-copy of the data:
+that wrote them (see [`PaRSEC.copy_tiles`](@ref)). Unlike `copy_tiles` it needs no second
+copy of the data, but it takes longer:
 
 ```julia
 A = [rand(nb, nb) for _ in 1:nt, _ in 1:nt]     # filled by this thread
@@ -68,7 +68,7 @@ different domains, along rows as well as columns. Undefined entries, such as the
 triangle of a symmetric matrix stored by its lower tiles, are skipped. Only whole pages
 inside an array move, and only pages that have been written: an `Array{T}(undef, ...)` is
 placed when it is first written. Page-locked memory cannot move, so call `spread!` before
-[`PaRSEC.pin`](@ref).
+[`PaRSEC.pin`](@ref). It is meant for tasks on CPUs; for work on GPUs alone it can cost speed.
 
 This changes speed, never results. It works on Linux (x86-64 and AArch64) and does nothing
 on other systems; if Linux refuses to move memory, it warns once and leaves the arrays where

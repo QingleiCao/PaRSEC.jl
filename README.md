@@ -105,14 +105,17 @@ not next to the PaRSEC workers that use them.
   `PaRSEC.zeros_tiles(ctx, T, (nb, nb), nt, nt)` do this (one task per tile), or spawn
   your own `fill!(OUT(t), x)` or `copyto!(OUT(t), IN(s))` tasks. Only tiles above about
   128 KB get pages of their own.
-- **Move tiles that already exist.** `PaRSEC.spread!(ctx, A)` moves the memory of tiles that
-  ordinary Julia code filled, such as `[rand(nb, nb) for _ in 1:nt, _ in 1:nt]`, so that it
-  is spread over the workers' NUMA domains. The arrays keep their addresses and contents.
-  Moving takes time, so call it once, before the work.
 - **Or start Julia with `numactl --interleave=all julia ...`**, which needs no change to the
   code: Linux then spreads memory as it is written. With transparent huge pages switched on
   the spread is even for tiles of up to 2 MB (512 × 512 `Float64`) and less even for larger
   ones.
+- **Or move tiles that already exist.** `PaRSEC.spread!(ctx, A)` moves the memory of tiles
+  that ordinary Julia code filled, such as `[rand(nb, nb) for _ in 1:nt, _ in 1:nt]`, so that
+  it is spread over the workers' NUMA domains. The arrays keep their addresses and contents.
+  Moving is slower than copying with `copy_tiles`, so use it when there is no memory for a
+  second copy, or when other code keeps references to the arrays, and call it once, before
+  the work. It is for work on CPUs: Cholesky on one GPU of a two-socket node ran up to 19%
+  slower after it than with all tiles on the faster socket.
 - **Julia's thread count matters little.** With tiles written by PaRSEC's workers,
   Julia started with one thread or with 16 ran at about the same speed. Code that fills
   tiles from Julia should use several Julia threads: with one, every tile it writes lands
@@ -134,16 +137,24 @@ The difference grows with smaller tiles, where each task does less work per byte
 On 64 cores with one Julia thread, tiles of 256 went from 676 to 1,481 GFlop/s when PaRSEC's
 workers wrote them, and tiles of 128 from 395 to 762 (DPLASMA's DTD version: 1,514 and 853).
 
-The two remedies for tiles written by one Julia thread, in GFlop/s on the same machine and
-matrix size (separate runs, medians of four). The rates leave out the time `spread!` takes,
-given in the last column; its first call in a session also compiles for 0.3 to 0.4 s:
+The ways to spread tiles that one Julia thread has written, on the same machine and matrix
+size. Each cell has the rate of the factorization in GFlop/s and, in brackets, the seconds to
+create the tiles as a copy of another matrix, move them and factorize (medians of 4 to 20 runs
+from four jobs, without the first run of each process):
 
-| cores, tile size | as written | `numactl` | `spread!` | time in `spread!` |
+| cores, tile size | as written | `numactl` | `spread!` | `copy_tiles` |
 |---|---|---|---|---|
-| 64, 512 | 878 | 1,227 | 1,246 | 0.35 s |
-| 128, 512 | 630 | 1,192 | 1,289 | 0.39 s |
-| 64, 128 | 402 | 931 | 872 | 0.86 s |
-| 128, 1,024 | 527 | 721 | 740 | 0.18 s |
+| 64, 512 | 878 (2.41) | 1,234 (2.01) | 1,183 (2.38) | 1,151 (1.42) |
+| 128, 512 | 625 (3.14) | 1,201 (2.04) | 1,209 (2.41) | 1,152 (1.41) |
+| 64, 128 | 402 (4.38) | 921 (2.52) | 856 (3.32) | 855 (1.87) |
+| 128, 1,024 | 535 (3.04) | 723 (2.43) | 741 (2.46) | 737 (2.05) |
+
+`copy_tiles` takes the least time in total, because its tasks fill the tiles in parallel and
+nothing has to be moved. `spread!` itself takes 0.16 to 0.87 s here, and its first call in a
+session also compiles for 0.3 to 0.4 s. `numactl` gives the steadiest rate: with tiles of 512,
+4 of 16 processes with `spread!` and 3 of 8 with `copy_tiles` ran below 1,000 GFlop/s, and
+none of 16 with `numactl`. The tiles of the slow ones were spread over all domains too; the
+cause is not known.
 
 ## GPUs
 
