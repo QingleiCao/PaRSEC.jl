@@ -20,6 +20,6 @@ and the linker cannot find a library of that name.
 |---|---|---|---|---|
 | `min5.c` (`./min5 2 c 20000`) | DTD: a writer runs before an earlier-inserted reader of the same tile | 5 wrong in 20,000 trials | 0 wrong in 20,000 | fixed in 5.0 |
 | `min5.c` (`./min5 8 c 30000`, repeated) | segfault in `__parsec_taskpool_wait`, `tp->tdm.module` is NULL | about 1 per 20,000 to 60,000 taskpools | none in 3 × 30,000 | fixed by ICLDisco/parsec#830 |
-| `reinit.c`, `reinit2.c` (`./reinit2 dtd`, also under `mpiexec -n 2`) | `parsec_init` after `parsec_fini` crashes | every run | every run | fix proposed in QingleiCao/parsec#1 (first as ICLDisco/parsec#867); that branch passes `reinit2` with 1, 2 and 4 ranks |
+| `reinit.c`, `reinit2.c` (`./reinit2 dtd`, also under `mpiexec -n 2`) | `parsec_init` after `parsec_fini` crashes | every run | every run | not a normal use: a program calls each once; no fix is open |
 | `min4gpu.c` (`./min4gpu 400`, 2 GPUs) | DTD: a task reading on one GPU what the other GPU wrote gets a stale copy | 168 wrong in 400 trials | 0 wrong in 3 × 400 trials; PaRSEC.jl's GPU tests pass (55 of 55) on 1, 2 and 8 GPUs, and on 8 with 4% and 2% of their memory | reported as ICLDisco/parsec#878, fixed by ICLDisco/parsec#895 |
 | (suite) | a DTD taskpool overflows at its 25th task class | memory corruption | checked | fixed in 5.0 |

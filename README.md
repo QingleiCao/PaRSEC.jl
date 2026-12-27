@@ -85,8 +85,9 @@ Things to know:
   Julia thread that called `init`.
 - If a task throws, the tasks that have not started are skipped and `wait`/`close`/
   `taskpool` throw a `PaRSEC.TaskFailedError` carrying the original exception.
-- PaRSEC can be initialized once per process (the C library crashes on a second
-  `parsec_init`; see the table of PaRSEC issues below).
+- A program calls `init` and `finalize` once, as is normal for PaRSEC. A second `init` in
+  the same process is an error (the C library would crash; see the table of PaRSEC issues
+  below).
 
 `PaRSEC.taskpool(ctx) do tp ... end` waits and releases the pool. For finer control use
 `tp = PaRSEC.Taskpool(ctx)`, `wait(tp)` (results are in the arrays, more tasks may follow)
@@ -280,7 +281,7 @@ Found while testing; reproducers are in [`docs/parsec-issues/`](docs/parsec-issu
 |---|---|---|---|
 | DTD lets a writer run before an earlier-inserted reader | yes (`min5.c`) | fixed | writers wait for earlier readers |
 | Crash in `parsec_taskpool_wait` when the last task finishes as the wait starts | yes (`min5.c`) | fixed (ICLDisco/parsec#830) | that function is not used |
-| `parsec_init` after `parsec_fini` crashes | yes (`reinit.c`) | yes; fix proposed in QingleiCao/parsec#1 | a second `init` is an error |
+| `parsec_init` after `parsec_fini` crashes (not a normal use) | yes (`reinit.c`) | yes | a second `init` is an error |
 | With 2 GPUs a reader gets a stale copy of data the other GPU wrote | yes (`min4gpu.c`) | fixed (reported as [ICLDisco/parsec#878](https://github.com/ICLDisco/parsec/issues/878), fixed by [ICLDisco/parsec#895](https://github.com/ICLDisco/parsec/pull/895) on 2026-12-10) | one GPU by default |
 | A DTD taskpool overflows at its 25th task class | yes | checked | classes are shared past 16 names, error at the limit |
 
